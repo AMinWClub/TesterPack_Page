@@ -22,8 +22,9 @@ class FakeCollection:
 def group(day, source, medium, campaign, total):
     return {
         "_id": {"day": day, "source": source, "medium": medium,
-                "campaign": campaign},
+                "campaign": campaign, "phone": "09120000000"},
         "total": Decimal128(str(total)),
+        "order_count": 1,
         "bad_total_count": 0,
         "bad_date_count": 0,
     }
@@ -134,7 +135,11 @@ def test_endpoint_auth_and_json_contract(monkeypatch):
         )
         assert response.status_code == 200, response.text
         assert response.json()["days"] == [{"date": "2026-11-16", "jalali": "1405/08/25"}]
-        assert response.json()["rows"] == [{"row": 2, "totals": ["1234000"]}]
+        assert response.json()["metrics_version"] == "daily_sales_customers_orders_v1"
+        assert response.json()["rows"] == [{
+            "row": 2, "totals": ["1234000"],
+            "unique_customers": [1], "order_counts": [1],
+        }]
         alias = client.post(
             "/googlesheetapi/api/v1/reports/utm-daily-sales", json=payload,
             headers={"X-API-Key": "unit-test-key"},

@@ -17,7 +17,7 @@ from pymongo import MongoClient
 from .calendar import iter_dates
 from .config import Settings
 from .normalization import normalize_utm
-from .schemas import RowFilter
+from .schemas import RowFilter, RowTotals
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 UTC = timezone.utc
@@ -51,7 +51,7 @@ def utc_bounds(start_day: date, end_day: date) -> tuple[str, str]:
     )
 
 
-def build_pipeline(start_day: date, end_day: date) -> list[dict]:
+def build_pipeline(start_day: date, end_day: date, *, include_counts: bool = True) -> list[dict]:
     utc_start, utc_end = utc_bounds(start_day, end_day)
     return [
         {"$match": {
@@ -76,7 +76,9 @@ def build_pipeline(start_day: date, end_day: date) -> list[dict]:
                 "medium": "$utm_medium",
                 "campaign": "$utm_campaign",
                 "discount_code": "$discount_code",
+                **({"phone": "$phone"} if include_counts else {}),
             },
+            **({"order_count": {"$sum": 1}} if include_counts else {}),
             "total": {"$sum": {"$ifNull": ["$_report_total", Decimal128("0")]}},
             "bad_total_count": {"$sum": {"$cond": [{"$eq": ["$_report_total", None]}, 1, 0]}},
             "bad_date_count": {"$sum": {"$cond": [{"$eq": ["$_report_paid", None]}, 1, 0]}},
@@ -102,9 +104,28 @@ def _decimal_string(value: Decimal) -> str:
     return format(value, "f")
 
 
-def totals_by_row(
-    collection, rows: list[RowFilter], start_day: date, end_day: date, max_time_ms: int
-) -> dict[int, list[str]]:
+def normalize_customer_phone(value: object) -> str | None:
+    """Canonical Iranian mobile number; unknown numbers are not customers."""
+    if not isinstance(value, (str, int)) or isinstance(value, bool):
+        return None
+    phone = normalize_utm(str(value))
+    # Allow common formatting but never strip arbitrary letters or extensions.
+    phone = re.sub(r"[\s()\-]", "", phone)
+    if phone.startswith("+98"):
+        phone = phone[3:]
+    elif phone.startswith("0098"):
+        phone = phone[4:]
+    elif len(phone) == 12 and phone.startswith("98"):
+        phone = phone[2:]
+    if re.fullmatch(r"9[0-9]{9}", phone):
+        phone = "0" + phone
+    return phone if re.fullmatch(r"09[0-9]{9}", phone) else None
+
+
+def _report_by_row(
+    collection, rows: list[RowFilter], start_day: date, end_day: date, max_time_ms: int,
+    *, include_counts: bool,
+) -> dict[int, RowTotals]:
     """One aggregation; UTM OR literal substring regex for discount_code.
 
     Source is required; missing medium and/or campaign are wildcards.
@@ -117,6 +138,8 @@ def totals_by_row(
     source_only_to_rows: dict[str, list[int]] = defaultdict(list)
     discount_to_rows: dict[str, list[int]] = defaultdict(list)
     results: dict[int, dict[str, Decimal]] = {row.row: defaultdict(Decimal) for row in rows}
+    orders: dict[int, dict[str, int]] = {row.row: defaultdict(int) for row in rows}
+    customers: dict[int, dict[str, set[str]]] = {row.row: defaultdict(set) for row in rows}
 
     for row in rows:
         source, medium, campaign = map(
@@ -143,7 +166,8 @@ def totals_by_row(
 
     if rows:
         for group in collection.aggregate(
-            build_pipeline(start_day, end_day), allowDiskUse=True, maxTimeMS=max_time_ms
+            build_pipeline(start_day, end_day, include_counts=include_counts),
+            allowDiskUse=True, maxTimeMS=max_time_ms
         ):
             keys = group["_id"]
             src = normalize_utm(keys.get("source"))
@@ -169,10 +193,41 @@ def totals_by_row(
             if day < start_day.isoformat() or day > end_day.isoformat():
                 raise ValueError("MongoDB returned a date outside the requested window")
             amount = _decimal(group["total"])
+            if include_counts:
+                order_count = group.get("order_count")
+                if not isinstance(order_count, int) or isinstance(order_count, bool) or order_count < 1:
+                    raise ValueError("MongoDB returned invalid order count")
+                phone = normalize_customer_phone(keys.get("phone"))
             for row_number in matched:
                 results[row_number][day] += amount
+                if include_counts:
+                    orders[row_number][day] += order_count
+                    if phone is not None:
+                        customers[row_number][day].add(phone)
 
     return {
-        row.row: [_decimal_string(results[row.row][day]) for day in days]
+        row.row: RowTotals(
+            row=row.row,
+            totals=[_decimal_string(results[row.row][day]) for day in days],
+            order_counts=[orders[row.row].get(day, 0) for day in days],
+            unique_customers=[len(customers[row.row].get(day, ())) for day in days],
+        )
         for row in rows
     }
+
+
+def daily_metrics_by_row(
+    collection, rows: list[RowFilter], start_day: date, end_day: date, max_time_ms: int
+) -> dict[int, RowTotals]:
+    """One read-only aggregation for sales, order count and distinct phones."""
+    return _report_by_row(collection, rows, start_day, end_day, max_time_ms,
+                          include_counts=True)
+
+
+def totals_by_row(
+    collection, rows: list[RowFilter], start_day: date, end_day: date, max_time_ms: int
+) -> dict[int, list[str]]:
+    """Compatibility helper for existing sales-only callers."""
+    metrics = _report_by_row(collection, rows, start_day, end_day, max_time_ms,
+                             include_counts=False)
+    return {row: result.totals for row, result in metrics.items()}

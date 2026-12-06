@@ -38,10 +38,13 @@ class DayHeader(BaseModel):
 class RowTotals(BaseModel):
     row: int
     totals: list[str]  # Decimal strings: no floating-point precision loss over JSON.
+    unique_customers: list[int]
+    order_counts: list[int]
 
 
 class ReportResponse(BaseModel):
     matching_logic: str = "utm_or_discount_regex_v1"
+    metrics_version: str = "daily_sales_customers_orders_v1"
     start_date: str
     end_date: str
     timezone: str = "Asia/Tehran"

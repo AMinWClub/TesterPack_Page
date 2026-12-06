@@ -10,8 +10,8 @@ from pymongo.errors import PyMongoError
 
 from .calendar import iter_dates, to_jalali
 from .config import Settings, get_settings
-from .repository import mongo_client, totals_by_row
-from .schemas import DayHeader, ReportRequest, ReportResponse, RowTotals
+from .repository import mongo_client, daily_metrics_by_row
+from .schemas import DayHeader, ReportRequest, ReportResponse
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/googlesheetapi", tags=["Google Sheets"])
@@ -43,7 +43,7 @@ def daily_sales(payload: ReportRequest, settings: Settings = Depends(authorize))
 
     try:
         collection = mongo_client(settings.mongo_uri)[settings.mongo_db][settings.mongo_collection]
-        amounts = totals_by_row(
+        metrics = daily_metrics_by_row(
             collection, payload.rows, settings.start_date, end_day,
             settings.mongo_max_time_ms,
         )
@@ -56,5 +56,5 @@ def daily_sales(payload: ReportRequest, settings: Settings = Depends(authorize))
         end_date=end_day.isoformat(),
         days=[DayHeader(date=d.isoformat(), jalali=to_jalali(d))
               for d in iter_dates(settings.start_date, end_day)],
-        rows=[RowTotals(row=row.row, totals=amounts[row.row]) for row in payload.rows],
+        rows=[metrics[row.row] for row in payload.rows],
     )
