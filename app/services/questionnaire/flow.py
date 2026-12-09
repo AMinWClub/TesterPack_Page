@@ -46,15 +46,20 @@ async def record_open(collections, selection):
     }, {'$currentDate': {'opened_at': True}}, collation=s.SIMPLE)
 
 
+def form_matches(selection, form):
+    saved = selection.get('questionnaire')
+    return (selection['flow_stage'] != 'not_started' and isinstance(saved, dict)
+            and saved.get('version') == form['questionnaire_version']
+            and saved.get('question_ids') == form['question_ids'])
+
+
 async def form_for(db, selection):
     try:
         load = get_or_assign if selection['flow_stage'] == 'not_started' else get_assignment
         form = await load(db, selection['order_id'])
     except QuestionnaireError:
         s.fail(503, 'questionnaire_unavailable', 'پرسشنامه موقتاً در دسترس نیست.')
-    saved = selection.get('questionnaire')
-    if selection['flow_stage'] != 'not_started' and (not isinstance(saved, dict) or
-            saved.get('version') != form['questionnaire_version'] or saved.get('question_ids') != form['question_ids']):
+    if selection['flow_stage'] != 'not_started' and not form_matches(selection, form):
         s.fail(409, 'inconsistent_flow', 'پرسشنامه نیاز به بررسی دارد.')
     return form
 
@@ -128,7 +133,7 @@ async def answer(db, settings, token, revision, question_id, value):
         questionnaire['revision'] += 1
         questionnaire.setdefault('started_at', window['now'])
         await write_step(collections, selection, window, {'questionnaire': questionnaire})
-    return await s.context(db, settings, token)
+    return await s.context(db, settings, token, known_form=form)
 
 
 async def complete(db, settings, token, revision):
@@ -144,7 +149,7 @@ async def complete(db, settings, token, revision):
         fields.update(flow_stage='customer_selection', matcher={**matcher, 'status': 'completed', 'version': 'none',
                       'selected_pids': [], 'completed_at': window['now']}, customer={'selected_pids': []})
     await write_step(collections, selection, window, fields)
-    return await s.context(db, settings, token)
+    return await s.context(db, settings, token, known_form=form)
 
 
 async def matcher_input(db, settings, token, revision):
@@ -166,12 +171,13 @@ async def store_matcher_result(db, settings, token, revision, *, answer_revision
             or not isinstance(version, str) or not version.strip() or len(version) > 128):
         s.fail(422, 'invalid_matcher_result', 'نتیجه انتخاب اختصاصی معتبر نیست.')
     s.validate_pids(pids, selection['matcher_count'])
+    form = await form_for(db, selection)
     # Temporary catalog eligibility boundary, same as the final write.
     await s.product_names(db, pids)
     await write_step(collections, selection, window, {'flow_stage': 'customer_selection',
         'matcher': {'status': 'completed', 'version': version, 'answer_revision': answer_revision,
                     'selected_pids': pids, 'completed_at': window['now']}, 'customer': {'selected_pids': []}})
-    return await s.context(db, settings, token)
+    return await s.context(db, settings, token, known_form=form)
 
 
 async def draft(db, settings, token, revision, pids):
@@ -181,6 +187,7 @@ async def draft(db, settings, token, revision, pids):
     s.validate_pids(pids, len(pids))
     if set(pids) & set(selection['matcher']['selected_pids']):
         s.fail(422, 'duplicate_products', 'عطرهای انتخاب اختصاصی را دوباره انتخاب نکنید.')
+    form = await form_for(db, selection)
     customer = deepcopy(selection['customer'])
     if customer['selected_pids'] != pids:
         await s.product_names(db, pids)
@@ -194,7 +201,7 @@ async def draft(db, settings, token, revision, pids):
             customer.pop('completed_at', None)
             stage = 'customer_selection'
         await write_step(collections, selection, window, {'customer': customer, 'flow_stage': stage})
-    return await s.context(db, settings, token)
+    return await s.context(db, settings, token, known_form=form)
 
 
 def final_pids(selection, pids):

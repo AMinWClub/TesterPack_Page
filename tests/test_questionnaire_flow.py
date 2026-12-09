@@ -129,3 +129,39 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(selection_config, 'TESTER_SELECTION_FLOW_VERSION', 1), patch.object(selection_config, 'TESTER_SELECTION_COUNT', 6):
             await worker.ensure_selection(db[worker.SELECTIONS], oid, self.config)
         self.assertEqual(db[worker.SELECTIONS].documents[0], saved)
+
+    async def test_answer_reuses_form_but_rechecks_fresh_context(self):
+        form = self.enable_v2()
+        self.assertEqual((await self.call())[0], 200)
+        self.get_assignment.reset_mock()
+        with patch.object(service, 'linked_order', wraps=service.linked_order) as linked, \
+                patch.object(service, 'link_window', wraps=service.link_window) as window:
+            result = await self.step('questionnaire/answer', question_id=131, value='feminine')
+        self.get_assignment.assert_awaited_once_with(self.db, self.selection['order_id'])
+        self.assertEqual(linked.await_count, 2)
+        self.assertEqual(window.await_count, 2)
+        self.assertEqual(result['questions'], form['questions'])
+        self.assertEqual(result['questionnaire']['answers']['131']['value'], 'feminine')
+        self.assertEqual(result['flow_revision'], self.selection['flow_revision'])
+        before = copy.deepcopy(self.selection)
+        await self.step('questionnaire/answer', question_id=131, value='feminine')
+        self.assertEqual(self.selection, before)
+
+    async def test_answer_response_rechecks_expiration_after_successful_write(self):
+        self.enable_v2()
+        self.freeze_window()
+        self.assertEqual((await self.call())[0], 200)
+        original = flow.write_step
+
+        async def write_then_expire(*args, **kwargs):
+            saved = await original(*args, **kwargs)
+            self.clock += timedelta(minutes=31)
+            return saved
+
+        with patch.object(flow, 'write_step', side_effect=write_then_expire):
+            result = await self.step('questionnaire/answer', question_id=131, value='feminine')
+        self.assertEqual(result['availability'], 'expired')
+        self.assertEqual(result['remaining_seconds'], 0)
+        self.assertNotIn('questions', result)
+        self.assertEqual(self.selection['questionnaire']['answers']['131']['value'], 'feminine')
+        self.assertNotIn('recommended_products', self.stored_order)

@@ -156,3 +156,30 @@ application DB. Test fixture matcher results are intentionally synthetic and exi
 only in tests. Historical regression fixtures explicitly omit the version field to
 preserve tests of pre-deployment behavior. New link issuance and first-open behavior
 have separate tests.
+
+
+## Performance follow-up
+
+- Existing assignments still read their assignment row and verify its sequence and
+  IDs. Validated immutable question banks are cached per database object and bank
+  version, per process (300-second TTL, at most 16 entries). Responses receive deep
+  copies of question definitions. Missing/invalid banks are not cached; after TTL
+  expiry a failed refresh fails closed. New allocations and CLI import/stats keep
+  their fresh bank checks. Do not edit an imported version in place.
+- Successful mutations reuse their server-validated form for the response when
+  its version and IDs still match. Token/order/status and the Mongo clock are read
+  again after the write, but a second assignment lookup and a second complete
+  context refresh are avoided. Deadline predicates, revisions and intent recovery
+  are unchanged. This is not a cache of order state or customer answers.
+- Draft, matcher-result and final submission product validation now query only
+  the requested PID variants with the unchanged `PRODUCT_FILTER`, projecting
+  only `pid` and `name`. No stock cache, limit, or duplicate suppression. Catalog
+  browsing and existing personalized recommendations still use the full catalog.
+  A non-unique index on `products_api.pid` is recommended if no suitable index
+  already exists; inspect indexes and explain in the deployment database. No
+  automatic DDL is performed by this patch.
+
+```bash
+python -m unittest tests.test_questionnaire_cache tests.test_questionnaire_bank tests.test_questionnaire_flow_rules -v
+python -m unittest tests.test_questionnaire_product_lookup tests.test_questionnaire_flow tests.test_selections -v
+```

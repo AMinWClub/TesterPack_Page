@@ -80,9 +80,19 @@ def display_product(product, fragrance=None):
     }
 
 
-async def eligible_products(db):
-    """The same fresh, ordered catalog boundary for browsing and final submission."""
-    return await db["products_api"].find(PRODUCT_FILTER, PRODUCT_PROJECTION).sort("vol_idx", 1).to_list()
+async def eligible_products(db, *, pids=None):
+    """Fresh catalog boundary; optionally restrict the query to requested PIDs."""
+    if pids is None:
+        return await db["products_api"].find(PRODUCT_FILTER, PRODUCT_PROJECTION).sort("vol_idx", 1).to_list()
+    variants = list(dict.fromkeys(value for pid in pids for value in pid_variants(pid)))
+    if not variants:
+        return []
+    # Keep the complete eligibility predicate and both canonical PID types.
+    # Do not limit the result count: duplicate source rows must be detected.
+    return await db["products_api"].find(
+        {"$and": [PRODUCT_FILTER, {"pid": {"$in": variants}}]},
+        {"_id": 0, "pid": 1, "name": 1},
+    ).to_list()
 
 
 class CatalogCache:

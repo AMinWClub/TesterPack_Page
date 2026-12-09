@@ -1,6 +1,7 @@
 """Async MongoDB persistence. Call only after the existing link/eligibility checks."""
 import asyncio
 from datetime import datetime, timezone
+from copy import deepcopy
 
 from bson import ObjectId
 from pymongo import ASCENDING, DESCENDING
@@ -9,12 +10,13 @@ from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference
 from pymongo.write_concern import WriteConcern
 
-from .bank import GENDER_ID, VERSION, QuestionnaireError, Schedule, fingerprint, positive_int
+from .bank import GENDER_ID, VERSION, QuestionnaireError, Schedule, ScheduleCache, fingerprint, positive_int
 
 BANKS = "tester_questions"
 ASSIGNMENTS = "tester_questionnaire_assignments"
 SEQUENCE_INDEX = "questionnaire_version_sequence_unique"
 MAX_ATTEMPTS = 40
+_schedule_cache = ScheduleCache()
 
 
 def collections(db):
@@ -55,15 +57,16 @@ async def load_schedule(banks, version):
     return schedule
 
 
-async def resolve(banks, assignment, schedule=None):
+async def resolve(db, banks, assignment, schedule=None):
     if schedule is None:
-        schedule = await load_schedule(banks, assignment["questionnaire_version"])
+        schedule = await _schedule_cache.get(db, assignment["questionnaire_version"],
+                                             lambda version: load_schedule(banks, version))
     ids = assignment.get("question_ids")
     if ids != schedule.question_ids(assignment.get("sequence")):
         raise QuestionnaireError("Stored assignment is inconsistent with its immutable bank")
     return {"order_id": assignment["_id"], "questionnaire_version": assignment["questionnaire_version"],
             "sequence": assignment["sequence"], "question_ids": ids, "created_at": assignment["created_at"],
-            "questions": [schedule.by_id[qid] for qid in ids]}
+            "questions": deepcopy([schedule.by_id[qid] for qid in ids])}
 
 
 async def get_assignment(db, order_id):
@@ -72,7 +75,7 @@ async def get_assignment(db, order_id):
     existing = await assignments.find_one({"_id": order_id})
     if existing is None:
         raise QuestionnaireError("Stored questionnaire assignment is missing")
-    return await resolve(banks, existing)
+    return await resolve(db, banks, existing)
 
 
 async def get_or_assign(db, order_id, version=VERSION):
@@ -87,7 +90,7 @@ async def get_or_assign(db, order_id, version=VERSION):
     banks, assignments = collections(db)
     existing = await assignments.find_one({"_id": order_id})
     if existing is not None:
-        return await resolve(banks, existing)
+        return await resolve(db, banks, existing)
     schedule = await load_schedule(banks, version)
     # Fail closed if an operator removed the critical uniqueness constraint.
     index = (await assignments.index_information()).get(SEQUENCE_INDEX, {})
@@ -104,10 +107,10 @@ async def get_or_assign(db, order_id, version=VERSION):
         except DuplicateKeyError:
             existing = await assignments.find_one({"_id": order_id})
             if existing is not None:
-                return await resolve(banks, existing)
+                return await resolve(db, banks, existing)
             await asyncio.sleep(min(0.002 * (attempt + 1), 0.05))
             continue
-        return await resolve(banks, document, schedule)
+        return await resolve(db, banks, document, schedule)
     raise QuestionnaireError("Allocation contention limit reached; retry the request")
 
 

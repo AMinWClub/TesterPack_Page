@@ -78,3 +78,31 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((after['state'], after['tester_gender']), ('not_seen', 'تستر انتخابی'))
         self.assertEqual((await self.call('submit', pids=['4','5','6']))[0], 200)
         self.assertEqual(await self.stored_order(), after)
+
+    async def test_targeted_catalog_validation_keeps_exact_rules(self):
+        products = self.db.products_api
+        # Cover both representations, leading zeros, excluded ranks and stock.
+        await products.insert_one({'pid': '001', 'name': 'Leading zero', 'vol_idx': 1,
+                                   'variations': {'a': {'in_stock': True}}})
+        self.assertEqual(await service.product_names(self.db, ['2', '001', '1']),
+                         [self.rows[1]['name'], 'Leading zero', self.rows[0]['name']])
+        from app.catalog import eligible_products
+        allowed = {str(row['pid']) for row in await eligible_products(self.db)}
+        for pid in ('506', '507', '508', '509', '510'):
+            if pid in allowed:
+                self.assertEqual(await service.product_names(self.db, [pid]), [self.rows[int(pid)-1]['name']])
+            else:
+                with self.assertRaises(service.HTTPException) as ctx:
+                    await service.product_names(self.db, [pid])
+                self.assertEqual(ctx.exception.detail['code'], 'products_unavailable')
+        await products.update_one({'pid': 2}, {'$set': {'variations.a.in_stock': False}})
+        await products.update_one({'pid': 3}, {'$set': {'name': 'شخصی'}})
+        for pid in ('2', '3'):
+            with self.assertRaises(service.HTTPException) as ctx:
+                await service.product_names(self.db, [pid])
+            self.assertEqual(ctx.exception.detail['code'], 'products_unavailable')
+        await products.insert_one({'pid': '1', 'name': 'Duplicate canonical PID', 'vol_idx': 1,
+                                   'variations': {'a': {'in_stock': True}}})
+        with self.assertRaises(service.HTTPException) as ctx:
+            await service.product_names(self.db, ['1'])
+        self.assertEqual(ctx.exception.detail['code'], 'invalid_products')

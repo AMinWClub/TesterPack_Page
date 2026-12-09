@@ -1,8 +1,9 @@
 """Validate and deterministically schedule a versioned questionnaire bank."""
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, OrderedDict
 from pathlib import Path
+from time import monotonic
 
 DEFAULT_BANK = Path(__file__).resolve().parents[3] / "data" / "sorrad_selected_questions.json"
 VERSION = 1
@@ -92,3 +93,33 @@ class Schedule:
                 group = self.groups[name]
                 result.append(group[prior % len(group)])
         return result
+
+
+class ScheduleCache:
+    """Bounded process-local cache of validated immutable bank versions.
+
+    Identity-scoped to the database object; never share across databases or
+    clients. Concurrent cold misses may independently load the same bank.
+    Failed loads are never cached; expiry always requires a successful read.
+    """
+    def __init__(self, ttl=300, max_entries=16):
+        self.ttl = ttl
+        self.max_entries = max_entries
+        self.entries = OrderedDict()
+
+    async def get(self, db, version, load):
+        key = (id(db), version)
+        entry = self.entries.get(key)
+        if entry is not None:
+            owner, expires, schedule = entry
+            if owner is db and monotonic() < expires:
+                self.entries.move_to_end(key)
+                return schedule
+            self.entries.pop(key, None)
+        schedule = await load(version)
+        # Keep a bounded strong identity reference to prevent id reuse.
+        self.entries[key] = (db, monotonic() + self.ttl, schedule)
+        self.entries.move_to_end(key)
+        while len(self.entries) > self.max_entries:
+            self.entries.popitem(last=False)
+        return schedule

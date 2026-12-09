@@ -304,7 +304,7 @@ async def finish_intent(collections, settings, selection, order, window=None):
     return response_context(finished, order)
 
 
-async def context(db, settings, token):
+async def context(db, settings, token, *, known_form=None):
     collections, selection, order = await linked_order(db, settings, token)
     await flow.record_open(collections, selection)
     if selection["status"] == "submitted":
@@ -320,6 +320,14 @@ async def context(db, settings, token):
     if "recommended_products" in order or ORDER_MARKER in order:
         existing_order_error()
     if flow.is_v2(selection) and window["expires_at"] is not None:
+        # Mutation handlers already validated this immutable form. The fresh
+        # linked_order/link_window above recheck token, order, clock and status.
+        # Only reuse a server-side form if it matches the latest selection.
+        if known_form is not None and flow.form_matches(selection, known_form):
+            flow.capacities(selection)
+            result = response_context(selection, order, window)
+            result["selection"]["questions"] = known_form["questions"]
+            return result
         selection, form = await flow.initialize(db, collections, selection, window)
         # Allocation may take time. Re-read server clock, status and order after it.
         collections, selection, order = await linked_order(db, settings, token)
@@ -340,7 +348,7 @@ async def product_names(db, pids):
     """Resolve exact primary-source names, checking current catalog eligibility."""
     if not pids:
         return []
-    products = await eligible_products(db)
+    products = await eligible_products(db, pids=pids)
     by_pid = {}
     for product in products:
         pid = canonical_pid(product.get("pid"))
