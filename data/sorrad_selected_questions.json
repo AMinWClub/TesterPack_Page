@@ -1,0 +1,1678 @@
+[
+  {
+    "question_id": 131,
+    "source_question_id": "Q01.03.01",
+    "order": 1,
+    "section": "personal_info",
+    "topic": "fragrance_gender",
+    "type": "single_choice",
+    "question": "معمولاً کدوم دسته از عطرها رو برای خودت انتخاب می‌کنی؟",
+    "options": [
+      {
+        "value": "masculine",
+        "label": "مردانه"
+      },
+      {
+        "value": "feminine",
+        "label": "زنانه"
+      },
+      {
+        "value": "unisex",
+        "label": "یونیسکس"
+      },
+      {
+        "value": "all",
+        "label": "هر سه"
+      },
+      {
+        "value": "unsure",
+        "label": "هنوز نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 215,
+    "source_question_id": "Q02.01.05",
+    "order": 2,
+    "section": "personality",
+    "topic": "sociability",
+    "type": "single_choice",
+    "question": "توی یک سفر گروهی، بعد از برنامه اصلی ترجیح می‌دی چی کار کنی؟",
+    "options": [
+      {
+        "value": "group_activity",
+        "label": "برنامه جمعی دیگری پیشنهاد بدم"
+      },
+      {
+        "value": "one_friend",
+        "label": "با یک دوست وقت بگذرونم"
+      },
+      {
+        "value": "alone",
+        "label": "تنها استراحت کنم"
+      },
+      {
+        "value": "depends",
+        "label": "هر بار فرق داره"
+      }
+    ]
+  },
+  {
+    "question_id": 222,
+    "source_question_id": "Q02.02.02",
+    "order": 3,
+    "section": "personality",
+    "topic": "risk_taking",
+    "type": "single_choice",
+    "question": "توی منو، یک غذای محبوب و یک غذای کاملاً ناشناخته می‌بینی؛ چه انتخابی می‌کنی؟",
+    "options": [
+      {
+        "value": "familiar",
+        "label": "محبوب همیشگی"
+      },
+      {
+        "value": "unfamiliar",
+        "label": "ناشناخته"
+      },
+      {
+        "value": "try_both",
+        "label": "از هر دو کمی امتحان می‌کنم"
+      },
+      {
+        "value": "depends",
+        "label": "بستگی داره"
+      }
+    ]
+  },
+  {
+    "question_id": 231,
+    "source_question_id": "Q02.03.01",
+    "order": 4,
+    "section": "personality",
+    "topic": "energy",
+    "type": "single_choice",
+    "question": "در یک روز معمولی، ریتم کارهات چطوره؟",
+    "options": [
+      {
+        "value": "calm",
+        "label": "آرام"
+      },
+      {
+        "value": "somewhat_calm",
+        "label": "نسبتاً آرام"
+      },
+      {
+        "value": "moderate",
+        "label": "متوسط"
+      },
+      {
+        "value": "somewhat_fast",
+        "label": "نسبتاً تند"
+      },
+      {
+        "value": "fast",
+        "label": "تند و پرتحرک"
+      }
+    ]
+  },
+  {
+    "question_id": 242,
+    "source_question_id": "Q02.04.02",
+    "order": 5,
+    "section": "personality",
+    "topic": "attention",
+    "type": "single_choice",
+    "question": "دو لباس داری؛ یکی کمتر و یکی بیشتر توجه جلب می‌کنه. کدوم رو می‌پوشی؟",
+    "options": [
+      {
+        "value": "subtle",
+        "label": "کم‌جلب‌توجه"
+      },
+      {
+        "value": "eye_catching",
+        "label": "چشمگیر"
+      },
+      {
+        "value": "no_preference",
+        "label": "تفاوتی نداره"
+      },
+      {
+        "value": "depends",
+        "label": "بسته به موقعیت"
+      }
+    ]
+  },
+  {
+    "question_id": 251,
+    "source_question_id": "Q02.05.01",
+    "order": 6,
+    "section": "personality",
+    "topic": "luxury_simplicity",
+    "type": "single_choice",
+    "question": "دو ساعت با کیفیت و قیمت یکسان داری؛ کدوم رو انتخاب می‌کنی؟",
+    "options": [
+      {
+        "value": "minimal",
+        "label": "ساده و مینیمال"
+      },
+      {
+        "value": "moderate_detail",
+        "label": "کمی جزئیات"
+      },
+      {
+        "value": "ornate",
+        "label": "پرجزئیات و مجلل"
+      },
+      {
+        "value": "no_preference",
+        "label": "فرقی نداره"
+      }
+    ],
+    "presentation": "image_cards"
+  },
+  {
+    "question_id": 263,
+    "source_question_id": "Q02.06.03",
+    "order": 7,
+    "section": "personality",
+    "topic": "orderliness",
+    "type": "single_choice",
+    "question": "وقتی وسیله‌ای رو روی میز کارت می‌ذاری، معمولاً چطور پیداش می‌کنی؟",
+    "options": [
+      {
+        "value": "fixed_place",
+        "label": "جای ثابت داره"
+      },
+      {
+        "value": "usually_fixed",
+        "label": "معمولاً جای مشخص"
+      },
+      {
+        "value": "wherever_left",
+        "label": "هرجا رهاش کرده باشم"
+      },
+      {
+        "value": "varies",
+        "label": "متغیر"
+      }
+    ]
+  },
+  {
+    "question_id": 284,
+    "source_question_id": "Q02.08.04",
+    "order": 8,
+    "section": "personality",
+    "topic": "uniqueness",
+    "type": "single_choice",
+    "question": "وقتی متوجه می‌شی چیزی که تازه خریدی خیلی فراگیر شده، حس انتخابت چه تغییری می‌کنه؟",
+    "options": [
+      {
+        "value": "more_positive",
+        "label": "مثبت‌تر"
+      },
+      {
+        "value": "unchanged",
+        "label": "بدون تغییر"
+      },
+      {
+        "value": "slightly_less_interested",
+        "label": "کمی کم‌علاقه‌تر"
+      },
+      {
+        "value": "much_less_interested",
+        "label": "خیلی کم‌علاقه‌تر"
+      },
+      {
+        "value": "depends",
+        "label": "بستگی داره"
+      }
+    ]
+  },
+  {
+    "question_id": 291,
+    "source_question_id": "Q02.09.01",
+    "order": 9,
+    "section": "personality",
+    "topic": "self_identity",
+    "type": "single_choice",
+    "question": "در یک جمع دوستانه، بیشتر از همه کدوم نقش رو واقعاً داری؟",
+    "options": [
+      {
+        "value": "mysterious",
+        "label": "کم‌حرف و مرموز"
+      },
+      {
+        "value": "friendly",
+        "label": "گرم و دوست‌داشتنی"
+      },
+      {
+        "value": "authoritative",
+        "label": "مقتدر"
+      },
+      {
+        "value": "humorous",
+        "label": "شوخ‌طبع و بامزه"
+      },
+      {
+        "value": "calm",
+        "label": "آرام"
+      },
+      {
+        "value": "conversational",
+        "label": "اهل گفت‌وگو"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "unsure",
+        "label": "نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 311,
+    "source_question_id": "Q03.01.01",
+    "order": 10,
+    "section": "visual_preferences",
+    "topic": "style",
+    "type": "single_choice",
+    "question": "بیشتر روزها کدوم استایل رو می‌پوشی؟",
+    "options": [
+      {
+        "value": "minimal",
+        "label": "مینیمال"
+      },
+      {
+        "value": "classic_formal",
+        "label": "کلاسیک/رسمی"
+      },
+      {
+        "value": "casual",
+        "label": "کژوال"
+      },
+      {
+        "value": "sporty",
+        "label": "اسپرت"
+      },
+      {
+        "value": "artistic_avant_garde",
+        "label": "هنری"
+      },
+      {
+        "value": "luxury",
+        "label": "لوکس"
+      },
+      {
+        "value": "mixed",
+        "label": "ترکیبی"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      }
+    ]
+  },
+  {
+    "question_id": 322,
+    "source_question_id": "Q03.02.02",
+    "order": 11,
+    "section": "visual_preferences",
+    "topic": "favorite_color",
+    "type": "single_choice",
+    "question": "اگر قرار بود یک رنگ روی جلد دفتر شخصی تو باشه، کدوم رو انتخاب می‌کردی؟",
+    "options": [
+      {
+        "value": "black",
+        "label": "مشکی"
+      },
+      {
+        "value": "white",
+        "label": "سفید"
+      },
+      {
+        "value": "gray",
+        "label": "خاکستری"
+      },
+      {
+        "value": "beige",
+        "label": "کرم"
+      },
+      {
+        "value": "red",
+        "label": "قرمز"
+      },
+      {
+        "value": "orange",
+        "label": "نارنجی"
+      },
+      {
+        "value": "yellow",
+        "label": "زرد"
+      },
+      {
+        "value": "green",
+        "label": "سبز"
+      },
+      {
+        "value": "blue",
+        "label": "آبی"
+      },
+      {
+        "value": "purple",
+        "label": "بنفش"
+      },
+      {
+        "value": "pink",
+        "label": "صورتی"
+      },
+      {
+        "value": "brown",
+        "label": "قهوه‌ای"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "no_preference",
+        "label": "فرقی نداره"
+      }
+    ],
+    "presentation": "color_swatches"
+  },
+  {
+    "question_id": 342,
+    "source_question_id": "Q03.04.02",
+    "order": 12,
+    "section": "visual_preferences",
+    "topic": "appearance",
+    "type": "single_choice",
+    "question": "اگر صبح ۱۵ دقیقه وقت اضافه داشته باشی، چقدرش رو معمولاً صرف آماده‌کردن ظاهرت می‌کنی؟",
+    "options": [
+      {
+        "value": "none",
+        "label": "هیچ"
+      },
+      {
+        "value": "up_to_5_minutes",
+        "label": "تا ۵ دقیقه"
+      },
+      {
+        "value": "from_6_to_10_minutes",
+        "label": "۶–۱۰ دقیقه"
+      },
+      {
+        "value": "over_10_minutes",
+        "label": "بیشتر از ۱۰ دقیقه"
+      },
+      {
+        "value": "depends",
+        "label": "بستگی داره"
+      }
+    ]
+  },
+  {
+    "question_id": 412,
+    "source_question_id": "Q04.01.02",
+    "order": 13,
+    "section": "desired_identity",
+    "topic": "desired_feeling",
+    "type": "single_choice",
+    "question": "صبح قبل از بیرون رفتن، اگه یک عطر بتونه فقط یک حس بهت بده، اون حس چیه؟",
+    "options": [
+      {
+        "value": "calm",
+        "label": "آرامش"
+      },
+      {
+        "value": "energy",
+        "label": "انرژی"
+      },
+      {
+        "value": "confidence",
+        "label": "اعتمادبه‌نفس"
+      },
+      {
+        "value": "happiness",
+        "label": "شادی"
+      },
+      {
+        "value": "attractiveness",
+        "label": "جذابیت"
+      },
+      {
+        "value": "power",
+        "label": "قدرت"
+      },
+      {
+        "value": "cleanliness",
+        "label": "تمیزی"
+      },
+      {
+        "value": "elegance",
+        "label": "ظرافت"
+      },
+      {
+        "value": "mystery",
+        "label": "رمزآلودگی"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      }
+    ]
+  },
+  {
+    "question_id": 422,
+    "source_question_id": "Q04.02.02",
+    "order": 14,
+    "section": "desired_identity",
+    "topic": "desired_image",
+    "type": "single_choice",
+    "question": "اولین بار با کسی آشنا می‌شی؛ اگه فقط یک برداشت از تو داشته باشه، کدوم رو ترجیح می‌دی؟",
+    "options": [
+      {
+        "value": "mysterious",
+        "label": "مرموز"
+      },
+      {
+        "value": "friendly",
+        "label": "صمیمی"
+      },
+      {
+        "value": "authoritative",
+        "label": "مقتدر"
+      },
+      {
+        "value": "humorous",
+        "label": "شوخ‌طبع"
+      },
+      {
+        "value": "stylish",
+        "label": "شیک"
+      },
+      {
+        "value": "calm",
+        "label": "آرام"
+      },
+      {
+        "value": "creative",
+        "label": "خلاق"
+      },
+      {
+        "value": "confident",
+        "label": "بااعتمادبه‌نفس"
+      },
+      {
+        "value": "no_preference",
+        "label": "مهم نیست"
+      }
+    ]
+  },
+  {
+    "question_id": 431,
+    "source_question_id": "Q04.03.01",
+    "order": 15,
+    "section": "desired_identity",
+    "topic": "fragrance_motivation",
+    "type": "single_choice",
+    "question": "مهم‌ترین دلیل عطر زدن تو چیه؟",
+    "options": [
+      {
+        "value": "personal_enjoyment",
+        "label": "لذت شخصی"
+      },
+      {
+        "value": "grooming",
+        "label": "آراستگی"
+      },
+      {
+        "value": "mood_boost",
+        "label": "بهتر شدن حال"
+      },
+      {
+        "value": "attractiveness",
+        "label": "جذابیت"
+      },
+      {
+        "value": "attention",
+        "label": "جلب توجه"
+      },
+      {
+        "value": "personal_signature",
+        "label": "هویت و امضا"
+      },
+      {
+        "value": "habit",
+        "label": "عادت"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      }
+    ]
+  },
+  {
+    "question_id": 512,
+    "source_question_id": "Q05.01.02",
+    "order": 16,
+    "section": "sensory_preferences",
+    "topic": "natural_smells",
+    "type": "single_choice",
+    "question": "اگر می‌تونستی بوی یکی از این صحنه‌ها رو همین حالا تجربه کنی، کدوم رو انتخاب می‌کردی؟",
+    "options": [
+      {
+        "value": "garden_after_rain",
+        "label": "باغ بعد باران"
+      },
+      {
+        "value": "fresh_grass",
+        "label": "چمن تازه"
+      },
+      {
+        "value": "forest",
+        "label": "جنگل"
+      },
+      {
+        "value": "beach",
+        "label": "ساحل"
+      },
+      {
+        "value": "flower_garden",
+        "label": "باغ گل"
+      },
+      {
+        "value": "citrus_grove",
+        "label": "باغ مرکبات"
+      },
+      {
+        "value": "none",
+        "label": "هیچ‌کدام"
+      }
+    ],
+    "presentation": "image_cards"
+  },
+  {
+    "question_id": 521,
+    "source_question_id": "Q05.02.01",
+    "order": 17,
+    "section": "sensory_preferences",
+    "topic": "food_smells",
+    "type": "single_choice",
+    "question": "فارغ از مزه، بوی کدوم خوراکی رو بیشتر از همه دوست داری؟",
+    "options": [
+      {
+        "value": "vanilla",
+        "label": "وانیل"
+      },
+      {
+        "value": "coffee",
+        "label": "قهوه"
+      },
+      {
+        "value": "chocolate",
+        "label": "شکلات/کاکائو"
+      },
+      {
+        "value": "caramel",
+        "label": "کارامل"
+      },
+      {
+        "value": "honey",
+        "label": "عسل"
+      },
+      {
+        "value": "fresh_fruit",
+        "label": "میوه تازه"
+      },
+      {
+        "value": "coconut",
+        "label": "نارگیل"
+      },
+      {
+        "value": "cinnamon",
+        "label": "دارچین"
+      },
+      {
+        "value": "none",
+        "label": "هیچ‌کدام"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      }
+    ]
+  },
+  {
+    "question_id": 531,
+    "source_question_id": "Q05.03.01",
+    "order": 18,
+    "section": "sensory_preferences",
+    "topic": "ambient_smells",
+    "type": "single_choice",
+    "question": "در فضاهای روزمره، کدوم بو برات از همه خوشایندتره؟",
+    "options": [
+      {
+        "value": "clean_laundry",
+        "label": "لباس تازه شسته"
+      },
+      {
+        "value": "soap",
+        "label": "صابون"
+      },
+      {
+        "value": "paper_books",
+        "label": "کاغذ و کتاب"
+      },
+      {
+        "value": "wood",
+        "label": "چوب"
+      },
+      {
+        "value": "leather",
+        "label": "چرم"
+      },
+      {
+        "value": "incense_oud",
+        "label": "بخور و عود"
+      },
+      {
+        "value": "mild_smoke",
+        "label": "بوی دود ملایم"
+      },
+      {
+        "value": "cosmetic_powder",
+        "label": "لوازم آرایشی"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "none",
+        "label": "هیچ‌کدام"
+      }
+    ]
+  },
+  {
+    "question_id": 541,
+    "source_question_id": "Q05.04.01",
+    "order": 19,
+    "section": "sensory_preferences",
+    "topic": "favorite_taste",
+    "type": "single_choice",
+    "question": "از نظر مزه، کدوم طعم رو بیشتر از همه دوست داری؟",
+    "options": [
+      {
+        "value": "sweet",
+        "label": "شیرین"
+      },
+      {
+        "value": "bitter",
+        "label": "تلخ"
+      },
+      {
+        "value": "sour",
+        "label": "ترش"
+      },
+      {
+        "value": "salty",
+        "label": "شور"
+      },
+      {
+        "value": "no_preference",
+        "label": "هیچ ترجیحی ندارم"
+      }
+    ]
+  },
+  {
+    "question_id": 611,
+    "source_question_id": "Q06.01.01",
+    "order": 20,
+    "section": "lifestyle",
+    "topic": "music",
+    "type": "single_choice",
+    "question": "معمولاً از گوش دادن به کدوم سبک موسیقی بیشتر از همه لذت می‌بری؟",
+    "options": [
+      {
+        "value": "pop",
+        "label": "پاپ"
+      },
+      {
+        "value": "persian_traditional",
+        "label": "سنتی ایرانی"
+      },
+      {
+        "value": "classical",
+        "label": "کلاسیک"
+      },
+      {
+        "value": "rock_metal",
+        "label": "راک/متال"
+      },
+      {
+        "value": "rap_hip_hop",
+        "label": "رپ/هیپ‌هاپ"
+      },
+      {
+        "value": "folk",
+        "label": "موسیقی محلی"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "no_music",
+        "label": "موسیقی گوش نمی‌دم"
+      }
+    ]
+  },
+  {
+    "question_id": 622,
+    "source_question_id": "Q06.02.02",
+    "order": 21,
+    "section": "lifestyle",
+    "topic": "hobbies",
+    "type": "single_choice",
+    "question": "فردا هیچ برنامه‌ای نداری و همه گزینه‌ها در دسترسن؛ روزت رو چطور می‌گذرونی؟",
+    "options": [
+      {
+        "value": "nature",
+        "label": "طبیعت"
+      },
+      {
+        "value": "shopping",
+        "label": "خرید"
+      },
+      {
+        "value": "sports",
+        "label": "ورزش"
+      },
+      {
+        "value": "reading",
+        "label": "مطالعه"
+      },
+      {
+        "value": "group_games",
+        "label": "بازی گروهی"
+      },
+      {
+        "value": "party",
+        "label": "مهمونی"
+      },
+      {
+        "value": "movies",
+        "label": "فیلم"
+      },
+      {
+        "value": "art",
+        "label": "هنر"
+      },
+      {
+        "value": "rest",
+        "label": "استراحت"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      }
+    ]
+  },
+  {
+    "question_id": 631,
+    "source_question_id": "Q06.03.01",
+    "order": 22,
+    "section": "lifestyle",
+    "topic": "favorite_space",
+    "type": "single_choice",
+    "question": "از وقت گذروندن در کدوم فضا بیشتر از همه لذت می‌بری؟",
+    "options": [
+      {
+        "value": "library",
+        "label": "کتابخانه"
+      },
+      {
+        "value": "forest",
+        "label": "جنگل"
+      },
+      {
+        "value": "beach",
+        "label": "ساحل"
+      },
+      {
+        "value": "cafe",
+        "label": "کافه"
+      },
+      {
+        "value": "garden",
+        "label": "باغ"
+      },
+      {
+        "value": "urban",
+        "label": "فضای شهری"
+      },
+      {
+        "value": "home",
+        "label": "خانه"
+      },
+      {
+        "value": "art_space",
+        "label": "فضای هنری"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      }
+    ]
+  },
+  {
+    "question_id": 652,
+    "source_question_id": "Q06.05.02",
+    "order": 23,
+    "section": "lifestyle",
+    "topic": "trend_interest",
+    "type": "single_choice",
+    "question": "یک ترند جدید می‌بینی که همه درباره‌اش حرف می‌زنن؛ واکنش معمولت چیه؟",
+    "options": [
+      {
+        "value": "ignore",
+        "label": "رد می‌شم"
+      },
+      {
+        "value": "glance",
+        "label": "نگاه می‌کنم"
+      },
+      {
+        "value": "investigate",
+        "label": "بیشتر بررسی می‌کنم"
+      },
+      {
+        "value": "try_if_interested",
+        "label": "اگر خوشم بیاد امتحان می‌کنم"
+      },
+      {
+        "value": "try_quickly",
+        "label": "معمولاً سریع امتحان می‌کنم"
+      }
+    ]
+  },
+  {
+    "question_id": 712,
+    "source_question_id": "Q07.01.02",
+    "order": 24,
+    "section": "fragrance_behavior",
+    "topic": "use_frequency",
+    "type": "single_choice",
+    "question": "در هفت روز گذشته، چند روز واقعاً از عطر استفاده کردی؟",
+    "options": [
+      {
+        "value": "days_0",
+        "label": "۰ روز"
+      },
+      {
+        "value": "days_1",
+        "label": "۱ روز"
+      },
+      {
+        "value": "days_2",
+        "label": "۲ روز"
+      },
+      {
+        "value": "days_3",
+        "label": "۳ روز"
+      },
+      {
+        "value": "days_4",
+        "label": "۴ روز"
+      },
+      {
+        "value": "days_5",
+        "label": "۵ روز"
+      },
+      {
+        "value": "days_6",
+        "label": "۶ روز"
+      },
+      {
+        "value": "days_7",
+        "label": "۷ روز"
+      },
+      {
+        "value": "unknown",
+        "label": "یادم نیست"
+      }
+    ]
+  },
+  {
+    "question_id": 722,
+    "source_question_id": "Q07.02.02",
+    "order": 25,
+    "section": "fragrance_behavior",
+    "topic": "use_occasion",
+    "type": "single_choice",
+    "question": "اگر یک عطر تازه بگیری، بیشتر احتمال داره برای کدوم موقعیت ازش استفاده کنی؟",
+    "options": [
+      {
+        "value": "everyday",
+        "label": "روزمره"
+      },
+      {
+        "value": "work_university",
+        "label": "کار/دانشگاه"
+      },
+      {
+        "value": "date",
+        "label": "قرار"
+      },
+      {
+        "value": "party",
+        "label": "مهمانی"
+      },
+      {
+        "value": "sports",
+        "label": "ورزش"
+      },
+      {
+        "value": "home",
+        "label": "خانه"
+      },
+      {
+        "value": "formal_event",
+        "label": "مراسم رسمی"
+      },
+      {
+        "value": "unsure",
+        "label": "هنوز نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 731,
+    "source_question_id": "Q07.03.01",
+    "order": 26,
+    "section": "fragrance_behavior",
+    "topic": "use_time",
+    "type": "single_choice",
+    "question": "بیشتر از همه چه زمانی از روز عطر می‌زنی؟",
+    "options": [
+      {
+        "value": "morning",
+        "label": "صبح"
+      },
+      {
+        "value": "noon",
+        "label": "ظهر"
+      },
+      {
+        "value": "afternoon",
+        "label": "عصر"
+      },
+      {
+        "value": "night",
+        "label": "شب"
+      },
+      {
+        "value": "no_fixed_time",
+        "label": "زمان ثابت ندارم"
+      },
+      {
+        "value": "no_use",
+        "label": "استفاده نمی‌کنم"
+      }
+    ]
+  },
+  {
+    "question_id": 741,
+    "source_question_id": "Q07.04.01",
+    "order": 27,
+    "section": "fragrance_behavior",
+    "topic": "projection",
+    "type": "single_choice",
+    "question": "دوست داری بوی عطرت تا چه فاصله‌ای ازت حس بشه؟",
+    "options": [
+      {
+        "value": "intimate",
+        "label": "فقط خودم/خیلی نزدیک"
+      },
+      {
+        "value": "conversation_distance",
+        "label": "فاصله گفت‌وگو"
+      },
+      {
+        "value": "several_steps",
+        "label": "چند قدم دورتر"
+      },
+      {
+        "value": "room_filling",
+        "label": "در بخش بزرگی از فضا"
+      },
+      {
+        "value": "depends",
+        "label": "بستگی داره"
+      }
+    ]
+  },
+  {
+    "question_id": 754,
+    "source_question_id": "Q07.05.04",
+    "order": 28,
+    "section": "fragrance_behavior",
+    "topic": "longevity",
+    "type": "single_choice",
+    "question": "وقتی رایحه دو عطر رو یکسان دوست داری، چقدر ماندگاری بیشتر روی انتخابت اثر می‌ذاره؟",
+    "options": [
+      {
+        "value": "not_at_all",
+        "label": "اصلاً"
+      },
+      {
+        "value": "slightly",
+        "label": "کم"
+      },
+      {
+        "value": "moderately",
+        "label": "متوسط"
+      },
+      {
+        "value": "very",
+        "label": "زیاد"
+      },
+      {
+        "value": "extremely",
+        "label": "خیلی زیاد"
+      }
+    ]
+  },
+  {
+    "question_id": 765,
+    "source_question_id": "Q07.06.05",
+    "order": 29,
+    "section": "fragrance_behavior",
+    "topic": "fragrance_knowledge",
+    "type": "single_choice",
+    "question": "اگر بخوای یک عطر رو توصیف کنی، معمولاً با چه زبانی توضیح می‌دی؟",
+    "options": [
+      {
+        "value": "like_dislike",
+        "label": "خوب/بد"
+      },
+      {
+        "value": "feelings_context",
+        "label": "حس و موقعیت"
+      },
+      {
+        "value": "temperature_sweetness",
+        "label": "گرم/خنک/شیرین"
+      },
+      {
+        "value": "families_accords",
+        "label": "خانواده و آکورد"
+      },
+      {
+        "value": "specific_notes",
+        "label": "نت‌های مشخص"
+      },
+      {
+        "value": "unsure",
+        "label": "نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 771,
+    "source_question_id": "Q07.07.01",
+    "order": 30,
+    "section": "fragrance_behavior",
+    "topic": "fragrance_experience",
+    "type": "single_choice",
+    "question": "چند ساله که خودت از عطر استفاده می‌کنی؟",
+    "options": [
+      {
+        "value": "not_started",
+        "label": "هنوز شروع نکردم"
+      },
+      {
+        "value": "under_1_year",
+        "label": "کمتر از ۱"
+      },
+      {
+        "value": "years_1_to_3",
+        "label": "۱ تا ۳"
+      },
+      {
+        "value": "over_3_to_5_years",
+        "label": "۳ تا ۵"
+      },
+      {
+        "value": "over_5_to_10_years",
+        "label": "۵ تا ۱۰"
+      },
+      {
+        "value": "over_10_years",
+        "label": "بیشتر از ۱۰ سال"
+      },
+      {
+        "value": "unknown",
+        "label": "یادم نیست"
+      }
+    ]
+  },
+  {
+    "question_id": 781,
+    "source_question_id": "Q07.08.01",
+    "order": 31,
+    "section": "fragrance_behavior",
+    "topic": "stopped_fragrance_reason",
+    "type": "single_choice",
+    "question": "اگه عطری داشتی که دیگه ازش استفاده نمی‌کنی، مهم‌ترین دلیلش چی بود؟",
+    "options": [
+      {
+        "value": "tired_of_scent",
+        "label": "از بوش خسته شدم"
+      },
+      {
+        "value": "taste_changed",
+        "label": "سلیقه‌ام عوض شد"
+      },
+      {
+        "value": "too_strong_or_weak",
+        "label": "بیش از حد قوی/ضعیف"
+      },
+      {
+        "value": "poor_longevity",
+        "label": "ماندگاری کم"
+      },
+      {
+        "value": "discomfort",
+        "label": "آزارم می‌داد"
+      },
+      {
+        "value": "price",
+        "label": "قیمت"
+      },
+      {
+        "value": "unavailable",
+        "label": "ناموجود"
+      },
+      {
+        "value": "occasion_changed",
+        "label": "موقعیت مصرف عوض شد"
+      },
+      {
+        "value": "finished_not_repurchased",
+        "label": "تمام شد و نخریدم"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "no_experience",
+        "label": "چنین تجربه‌ای ندارم"
+      }
+    ]
+  },
+  {
+    "question_id": 811,
+    "source_question_id": "Q08.01.01",
+    "order": 32,
+    "section": "olfactory_preferences",
+    "topic": "temperature",
+    "type": "single_choice",
+    "question": "از نظر حس بویایی، معمولاً عطر خنک دوست داری یا گرم؟",
+    "options": [
+      {
+        "value": "cool",
+        "label": "خنک"
+      },
+      {
+        "value": "neutral",
+        "label": "معتدل"
+      },
+      {
+        "value": "warm",
+        "label": "گرم"
+      },
+      {
+        "value": "depends",
+        "label": "بسته به موقعیت"
+      },
+      {
+        "value": "unsure",
+        "label": "نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 821,
+    "source_question_id": "Q08.02.01",
+    "order": 33,
+    "section": "olfactory_preferences",
+    "topic": "sweetness",
+    "type": "single_choice",
+    "question": "دوست داری عطرت چقدر شیرین باشه؟",
+    "options": [
+      {
+        "value": "none",
+        "label": "بدون شیرینی محسوس"
+      },
+      {
+        "value": "low",
+        "label": "کم"
+      },
+      {
+        "value": "medium",
+        "label": "متوسط"
+      },
+      {
+        "value": "high",
+        "label": "زیاد"
+      },
+      {
+        "value": "very_high",
+        "label": "خیلی زیاد"
+      },
+      {
+        "value": "unsure",
+        "label": "نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 841,
+    "source_question_id": "Q08.04.01",
+    "order": 34,
+    "section": "olfactory_preferences",
+    "topic": "freshness",
+    "type": "single_choice",
+    "question": "دوست داری عطرت چقدر حس تازگی و طراوت بویایی داشته باشه؟",
+    "options": [
+      {
+        "value": "very_low",
+        "label": "خیلی کم"
+      },
+      {
+        "value": "low",
+        "label": "کم"
+      },
+      {
+        "value": "medium",
+        "label": "متوسط"
+      },
+      {
+        "value": "high",
+        "label": "زیاد"
+      },
+      {
+        "value": "very_high",
+        "label": "خیلی زیاد"
+      },
+      {
+        "value": "unsure",
+        "label": "نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 851,
+    "source_question_id": "Q08.05.01",
+    "order": 35,
+    "section": "olfactory_preferences",
+    "topic": "liked_accords",
+    "type": "single_choice",
+    "question": "دوست داری رایحه غالب عطرت از کدوم نوع باشه؟",
+    "options": [
+      {
+        "value": "citrus",
+        "label": "مرکباتی"
+      },
+      {
+        "value": "floral",
+        "label": "گلی"
+      },
+      {
+        "value": "fruity",
+        "label": "میوه‌ای"
+      },
+      {
+        "value": "woody",
+        "label": "چوبی"
+      },
+      {
+        "value": "green_herbal",
+        "label": "سبز/گیاهی"
+      },
+      {
+        "value": "spicy",
+        "label": "ادویه‌ای"
+      },
+      {
+        "value": "vanilla_gourmand",
+        "label": "وانیلی/خوراکی"
+      },
+      {
+        "value": "musky_clean",
+        "label": "مُشکی/تمیز"
+      },
+      {
+        "value": "amber",
+        "label": "کهربایی"
+      },
+      {
+        "value": "leather_smoky",
+        "label": "چرمی/دودی"
+      },
+      {
+        "value": "aquatic",
+        "label": "دریایی"
+      },
+      {
+        "value": "powdery",
+        "label": "پودری"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "unsure",
+        "label": "نمی‌دونم"
+      }
+    ]
+  },
+  {
+    "question_id": 861,
+    "source_question_id": "Q08.06.01",
+    "order": 36,
+    "section": "olfactory_preferences",
+    "topic": "disliked_accords",
+    "type": "single_choice",
+    "question": "از کدوم نوع رایحه در عطر خودت بیشتر از همه بدت میاد؟",
+    "options": [
+      {
+        "value": "citrus",
+        "label": "مرکباتی"
+      },
+      {
+        "value": "floral",
+        "label": "گلی"
+      },
+      {
+        "value": "fruity",
+        "label": "میوه‌ای"
+      },
+      {
+        "value": "woody",
+        "label": "چوبی"
+      },
+      {
+        "value": "green_herbal",
+        "label": "سبز/گیاهی"
+      },
+      {
+        "value": "spicy",
+        "label": "ادویه‌ای"
+      },
+      {
+        "value": "vanilla_gourmand",
+        "label": "وانیلی/خوراکی"
+      },
+      {
+        "value": "musky_clean",
+        "label": "مُشکی/تمیز"
+      },
+      {
+        "value": "amber",
+        "label": "کهربایی"
+      },
+      {
+        "value": "leather_smoky",
+        "label": "چرمی/دودی"
+      },
+      {
+        "value": "aquatic",
+        "label": "دریایی"
+      },
+      {
+        "value": "powdery",
+        "label": "پودری"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "none",
+        "label": "هیچ‌کدام"
+      },
+      {
+        "value": "unfamiliar",
+        "label": "نمی‌شناسم"
+      }
+    ]
+  },
+  {
+    "question_id": 871,
+    "source_question_id": "Q08.07.01",
+    "order": 37,
+    "section": "olfactory_preferences",
+    "topic": "liked_notes",
+    "type": "single_choice",
+    "question": "از بوی کدوم ماده در خود عطر بیشتر از همه خوشت میاد؟",
+    "options": [
+      {
+        "value": "bergamot",
+        "label": "ترنج"
+      },
+      {
+        "value": "lemon",
+        "label": "لیمو"
+      },
+      {
+        "value": "orange",
+        "label": "پرتقال"
+      },
+      {
+        "value": "peach",
+        "label": "هلو"
+      },
+      {
+        "value": "rose",
+        "label": "رز"
+      },
+      {
+        "value": "jasmine",
+        "label": "یاس"
+      },
+      {
+        "value": "tuberose",
+        "label": "مریم"
+      },
+      {
+        "value": "lavender",
+        "label": "اسطوخودوس"
+      },
+      {
+        "value": "vanilla",
+        "label": "وانیل"
+      },
+      {
+        "value": "caramel",
+        "label": "کارامل"
+      },
+      {
+        "value": "coffee",
+        "label": "قهوه"
+      },
+      {
+        "value": "coconut",
+        "label": "نارگیل"
+      },
+      {
+        "value": "sandalwood",
+        "label": "صندل"
+      },
+      {
+        "value": "cedar",
+        "label": "سدر"
+      },
+      {
+        "value": "patchouli",
+        "label": "پچولی"
+      },
+      {
+        "value": "musk",
+        "label": "مشک"
+      },
+      {
+        "value": "oud",
+        "label": "عود"
+      },
+      {
+        "value": "saffron",
+        "label": "زعفران"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "unfamiliar",
+        "label": "نمی‌شناسم"
+      }
+    ]
+  },
+  {
+    "question_id": 881,
+    "source_question_id": "Q08.08.01",
+    "order": 38,
+    "section": "olfactory_preferences",
+    "topic": "disliked_notes",
+    "type": "single_choice",
+    "question": "بوی کدوم نت رو در عطرت کمتر از همه می‌پسندی؟",
+    "options": [
+      {
+        "value": "bergamot",
+        "label": "ترنج"
+      },
+      {
+        "value": "lemon",
+        "label": "لیمو"
+      },
+      {
+        "value": "orange",
+        "label": "پرتقال"
+      },
+      {
+        "value": "peach",
+        "label": "هلو"
+      },
+      {
+        "value": "rose",
+        "label": "رز"
+      },
+      {
+        "value": "jasmine",
+        "label": "یاس"
+      },
+      {
+        "value": "tuberose",
+        "label": "مریم"
+      },
+      {
+        "value": "lavender",
+        "label": "اسطوخودوس"
+      },
+      {
+        "value": "vanilla",
+        "label": "وانیل"
+      },
+      {
+        "value": "caramel",
+        "label": "کارامل"
+      },
+      {
+        "value": "coffee",
+        "label": "قهوه"
+      },
+      {
+        "value": "coconut",
+        "label": "نارگیل"
+      },
+      {
+        "value": "sandalwood",
+        "label": "چوب صندل"
+      },
+      {
+        "value": "cedar",
+        "label": "سدر"
+      },
+      {
+        "value": "patchouli",
+        "label": "پچولی"
+      },
+      {
+        "value": "musk",
+        "label": "مشک"
+      },
+      {
+        "value": "oud",
+        "label": "عود"
+      },
+      {
+        "value": "saffron",
+        "label": "زعفران"
+      },
+      {
+        "value": "other",
+        "label": "سایر"
+      },
+      {
+        "value": "none",
+        "label": "هیچ‌کدام"
+      },
+      {
+        "value": "unfamiliar",
+        "label": "نمی‌شناسم"
+      }
+    ]
+  },
+  {
+    "question_id": 8104,
+    "source_question_id": "Q08.10.04",
+    "order": 39,
+    "section": "olfactory_preferences",
+    "topic": "intensity_tolerance",
+    "type": "single_choice",
+    "question": "چقدر پیش اومده به خاطر شدت رایحه، عطری رو که بوش رو دوست داشتی کمتر استفاده کنی؟",
+    "options": [
+      {
+        "value": "never",
+        "label": "هیچ‌وقت"
+      },
+      {
+        "value": "rarely",
+        "label": "به‌ندرت"
+      },
+      {
+        "value": "sometimes",
+        "label": "گاهی"
+      },
+      {
+        "value": "often",
+        "label": "اغلب"
+      },
+      {
+        "value": "always",
+        "label": "همیشه"
+      },
+      {
+        "value": "no_experience",
+        "label": "تجربه ندارم"
+      }
+    ]
+  }
+]

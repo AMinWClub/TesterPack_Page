@@ -824,3 +824,8 @@ Benchmark واقعی ۲۰٬۰۰۰ سفارش ایزوله: Queryهای Backfill 
 ## Google Sheets API
 
 Daily sales reports are served by this application at `POST /googlesheetapi/` with the `X-API-Key` header. See [GOOGLESHEET_API.md](GOOGLESHEET_API.md) for configuration, Google Apps Script migration, and tests.
+
+
+## Tester questionnaire (Phase 1)
+
+See [QUESTIONNAIRE.md](QUESTIONNAIRE.md) for the explicit import command, balanced allocation service, reporting and tests. This foundation is not wired into the live selection flow yet.

@@ -1,0 +1,76 @@
+"""Opt-in actual MongoDB tests. Only an isolated temporary database is written."""
+import asyncio
+import copy
+import os
+import unittest
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from app.services.questionnaire.bank import QuestionnaireError, Schedule, read_bank
+
+
+@unittest.skipUnless(os.getenv('TESTER_RUN_QUESTIONNAIRE_INTEGRATION') == '1',
+                     'Set TESTER_RUN_QUESTIONNAIRE_INTEGRATION=1 for isolated MongoDB tests')
+class QuestionnaireMongoTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from bson import ObjectId
+        from pymongo import AsyncMongoClient
+        from app.config import MONGODB_URI, MONGODB_TIMEOUT_MS, MONGODB_DB_NAME
+        from app.services.questionnaire import repository
+        self.repo, self.ObjectId = repository, ObjectId
+        self.client = AsyncMongoClient(MONGODB_URI, serverSelectionTimeoutMS=MONGODB_TIMEOUT_MS,
+                                       timeoutMS=MONGODB_TIMEOUT_MS, tz_aware=True)
+        self.addAsyncCleanup(self.client.close)
+        name = 'tester_questionnaire_it_' + uuid4().hex
+        self.assertNotEqual(name, MONGODB_DB_NAME)
+        self.db = self.client[name]
+        self.assertEqual(await self.db.list_collection_names(), [])
+        self.addAsyncCleanup(self.client.drop_database, name)
+        self.rows = read_bank()
+
+    async def test_import_immutable_versions(self):
+        self.assertTrue((await self.repo.import_bank(self.db, self.rows))['created'])
+        self.assertFalse((await self.repo.import_bank(self.db, list(reversed(self.rows))))['created'])
+        changed = copy.deepcopy(self.rows)
+        changed[0]['question'] += '!'
+        with self.assertRaises(QuestionnaireError):
+            await self.repo.import_bank(self.db, changed)
+        self.assertTrue((await self.repo.import_bank(self.db, changed, 2))['created'])
+        self.assertEqual(await self.db[self.repo.BANKS].count_documents({}), 2)
+
+    async def test_concurrency_no_gaps_and_stable_assignment(self):
+        await self.repo.import_bank(self.db, self.rows)
+        orders = [self.ObjectId() for _ in range(42)]
+        # Repeated requests for each order, with different orders competing concurrently.
+        results = []
+        for start in range(0, len(orders), 7):
+            chunk = orders[start:start+7]
+            results.extend(await asyncio.gather(*(self.repo.get_or_assign(self.db, oid) for oid in chunk * 3)))
+        distinct = {}
+        for row in results:
+            oid = row['order_id']
+            if oid in distinct:
+                self.assertEqual(row['sequence'], distinct[oid]['sequence'])
+                self.assertEqual(row['question_ids'], distinct[oid]['question_ids'])
+            distinct[oid] = row
+        self.assertEqual(sorted(x['sequence'] for x in distinct.values()), list(range(1, 43)))
+        self.assertEqual(await self.db[self.repo.ASSIGNMENTS].count_documents({}), 42)
+        self.assertEqual(await self.repo.get_or_assign(self.db, orders[0], 999), await self.repo.get_or_assign(self.db, orders[0]))
+        counts = Counter(qid for row in distinct.values() for qid in row['question_ids'])
+        report = await self.repo.distribution(self.db)
+        self.assertEqual(report['forms'], 42)
+        for section in report['sections']:
+            self.assertEqual(section['assigned'], 42 if section['section'] == 'personal_info' else 30)
+            for q in section['questions']:
+                self.assertEqual(q['assigned'], counts[q['question_id']])
+        self.assertEqual((await self.repo.distribution(self.db, since=datetime.now(timezone.utc)+timedelta(days=1)))['forms'], 0)
+
+    async def test_missing_bank_or_index_cannot_allocate(self):
+        with self.assertRaises(QuestionnaireError):
+            await self.repo.get_or_assign(self.db, self.ObjectId())
+        await self.repo.import_bank(self.db, self.rows)
+        await self.db[self.repo.ASSIGNMENTS].drop_index(self.repo.SEQUENCE_INDEX)
+        with self.assertRaises(QuestionnaireError):
+            await self.repo.get_or_assign(self.db, self.ObjectId())
+        self.assertEqual(await self.db[self.repo.ASSIGNMENTS].count_documents({}), 0)
