@@ -20,6 +20,7 @@ from app.selection_security import TOKEN_PATTERN
 from app.selection_config import TESTER_SELECTION_COUNT
 from app.workers.tester_sms import TOKEN_VERSION, order_filter, paid_window_guard, selection_deadline, sms_full_name, worker_collections
 from app.workers.paid_release import deadline_expression
+from app.services.questionnaire import flow
 
 router = APIRouter(prefix="/api/tester/selection", tags=["selection"])
 logger = logging.getLogger(__name__)
@@ -200,6 +201,7 @@ def response_context(selection, order, window=None):
         "availability": availability, "code": code,
         "expires_at": expires_at.isoformat() if expires_at else None,
         "remaining_seconds": remaining, "requires_support": selection["status"] == "review_required",
+        **(flow.public_state(selection) if flow.is_v2(selection) else {}),
     }}
 
 
@@ -292,7 +294,8 @@ async def finish_intent(collections, settings, selection, order, window=None):
         "_id": selection["_id"], "order_id": selection["order_id"], "status": {"$in": ["submitting", "review_required"]},
         "submission_id": selection["submission_id"],
         "selected_pids": selection["selected_pids"], "selected_names": selection["selected_names"],
-    }, {"$set": {"status": "submitted", "submitted_at": order[ORDER_WRITTEN_AT]}, "$currentDate": {"updated_at": True}},
+    }, {"$set": {"status": "submitted", "submitted_at": order[ORDER_WRITTEN_AT],
+                 **({"flow_stage": "completed"} if flow.is_v2(selection) else {})}, "$currentDate": {"updated_at": True}},
         return_document=ReturnDocument.AFTER, collation=SIMPLE)
     if finished is None:
         finished = await collections["selections"].find_one({"_id": selection["_id"]}, collation=SIMPLE)
@@ -303,6 +306,7 @@ async def finish_intent(collections, settings, selection, order, window=None):
 
 async def context(db, settings, token):
     collections, selection, order = await linked_order(db, settings, token)
+    await flow.record_open(collections, selection)
     if selection["status"] == "submitted":
         if not owns_order(selection, order):
             fail(409, "inconsistent_selection", "وضعیت انتخاب‌های این سفارش نیاز به بررسی پشتیبانی دارد.")
@@ -315,7 +319,41 @@ async def context(db, settings, token):
     require_pending(order)
     if "recommended_products" in order or ORDER_MARKER in order:
         existing_order_error()
+    if flow.is_v2(selection) and window["expires_at"] is not None:
+        selection, form = await flow.initialize(db, collections, selection, window)
+        # Allocation may take time. Re-read server clock, status and order after it.
+        collections, selection, order = await linked_order(db, settings, token)
+        if selection["status"] != "pending":
+            return await context(db, settings, token)
+        window = await link_window(collections, selection, settings)
+        result = response_context(selection, order, window)
+        if result["selection"]["availability"] == "active":
+            require_pending(order)
+            if "recommended_products" in order or ORDER_MARKER in order:
+                existing_order_error()
+            result["selection"]["questions"] = form["questions"]
+        return result
     return response_context(selection, order, window)
+
+
+async def product_names(db, pids):
+    """Resolve exact primary-source names, checking current catalog eligibility."""
+    if not pids:
+        return []
+    products = await eligible_products(db)
+    by_pid = {}
+    for product in products:
+        pid = canonical_pid(product.get("pid"))
+        if pid in pids:
+            if pid in by_pid:
+                fail(409, "invalid_products", "اطلاعات یکی از عطرها نیاز به بررسی دارد. لطفاً دوباره تلاش کنید.")
+            by_pid[pid] = product.get("name")
+    if any(pid not in by_pid for pid in pids):
+        fail(409, "products_unavailable", "یکی از عطرهای انتخابی دیگر موجود نیست. لطفاً کاتالوگ را به‌روز و انتخاب‌ها را بررسی کنید.")
+    names = [by_pid[pid] for pid in pids]
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        fail(409, "invalid_products", "نام یکی از عطرها در دسترس نیست. لطفاً انتخاب‌ها را بررسی کنید.")
+    return names
 
 
 async def submit(db, settings, token, pids):
@@ -323,7 +361,9 @@ async def submit(db, settings, token, pids):
     if selection["status"] in {"submitting", "submitted", "review_required"}:
         if not intent_valid(selection):
             fail(409, "inconsistent_selection", "وضعیت انتخاب‌های این سفارش نیاز به بررسی پشتیبانی دارد.")
-        if selection.get("selected_pids") != pids:
+        expected = (selection.get("selection_breakdown", {}).get("customer_pids")
+                    if flow.is_v2(selection) else selection.get("selected_pids"))
+        if not isinstance(expected, list) or expected != pids:
             fail(409, "different_submission", "انتخاب‌های این سفارش قبلاً برای ثبت دریافت شده‌اند و قابل تغییر نیستند.")
         if selection["status"] == "submitted":
             if not owns_order(selection, order):
@@ -338,31 +378,26 @@ async def submit(db, settings, token, pids):
             fail(409, "sms_not_accepted", "تأیید ارسال پیامک هنوز ثبت نشده است. لطفاً دوباره بررسی کنید.")
         fail(409, "selection_review_required", "وضعیت انتخاب‌های شما نیاز به بررسی پشتیبانی دارد.")
     count = required_count(selection)
-    validate_pids(pids, count)
+    if not flow.is_v2(selection):
+        validate_pids(pids, count)
     window = await link_window(collections, selection, settings)
     require_active(window)
     require_pending(order)
     if "recommended_products" in order or ORDER_MARKER in order:
         existing_order_error()
-    # One fresh primary-source query, including the current sorted 498-product cap.
-    products = await eligible_products(db)
-    by_pid = {}
-    for product in products:
-        pid = canonical_pid(product.get("pid"))
-        if pid in pids:
-            if pid in by_pid:
-                fail(409, "invalid_products", "اطلاعات یکی از عطرها نیاز به بررسی دارد. لطفاً دوباره تلاش کنید.")
-            by_pid[pid] = product.get("name")
-    if any(pid not in by_pid for pid in pids):
-        fail(409, "products_unavailable", "یکی از عطرهای انتخابی دیگر موجود نیست. لطفاً کاتالوگ را به‌روز و انتخاب‌ها را بررسی کنید.")
-    names = [by_pid[pid] for pid in pids]
-    if any(not isinstance(name, str) or not name.strip() for name in names):
-        fail(409, "invalid_products", "نام یکی از عطرها در دسترس نیست. لطفاً انتخاب‌ها را بررسی کنید.")
+    # In v2 the browser supplies only its own saved draft, never the matcher PIDs.
+    request_pids = pids
+    extra_match, extra_set = {}, {}
+    if flow.is_v2(selection):
+        pids, breakdown = flow.final_pids(selection, pids)
+        extra_match = {"flow_version": 2, "flow_stage": "confirmation", "flow_revision": selection["flow_revision"]}
+        extra_set = {"selection_breakdown": breakdown}
+    names = await product_names(db, pids)
     selection = await collections["selections"].find_one_and_update({
         "_id": selection["_id"], "order_id": selection["order_id"], "token_hash": selection["token_hash"], "status": "pending",
         "required_count": selection["required_count"] if "required_count" in selection else {"$exists": False},
-        "$expr": deadline_guard(window),
-    }, {"$set": {"status": "submitting", "submission_id": uuid4().hex,
+        "$expr": deadline_guard(window), **extra_match,
+    }, {"$set": {"status": "submitting", **extra_set, "submission_id": uuid4().hex,
                  "required_count": count, "selected_pids": pids, "selected_names": names, "expires_at": window["expires_at"],
                  "sms_accepted_at": window["accepted_at"]}, "$currentDate": {"submitting_at": True, "updated_at": True}},
         return_document=ReturnDocument.AFTER, collation=SIMPLE)
@@ -372,13 +407,16 @@ async def submit(db, settings, token, pids):
         if latest is None:
             fail(404, "invalid_link", "سفارش در دسترس نیست.")
         if latest["status"] == "pending":
+            if flow.is_v2(latest):
+                require_active(await link_window(collections, latest, settings))
+                fail(409, "flow_changed", "وضعیت تغییر کرده است؛ صفحه را دوباره بررسی کنید.")
             expired_error()
-        return await submit(db, settings, token, pids)
+        return await submit(db, settings, token, request_pids)
     # Refresh server time after catalog validation and the intent write.
-    return await submit(db, settings, token, pids)
+    return await submit(db, settings, token, request_pids)
 
 
-async def read_body(request, *, submitting):
+async def read_body(request, *, submitting=False, fields=None):
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
@@ -388,7 +426,7 @@ async def read_body(request, *, submitting):
         body = json.loads(data)
     except (ValueError, UnicodeError, RecursionError):
         fail(400, "invalid_request", "ساختار درخواست معتبر نیست.")
-    allowed = {"token", "pids"} if submitting else {"token"}
+    allowed = fields if fields is not None else ({"token", "pids"} if submitting else {"token"})
     if not isinstance(body, dict) or set(body) != allowed:
         fail(400, "invalid_request", "ساختار درخواست معتبر نیست.")
     validate_token(body["token"])
@@ -439,3 +477,30 @@ async def selection_recommendations(request: Request):
     except PyMongoError:
         logger.warning("Personal recommendations database read unavailable")
         fail(503, "database_unavailable", "پیشنهادهای شخصی فعلاً در دسترس نیستند.")
+
+
+async def handle_flow(request, operation, fields):
+    body = await read_body(request, fields={"token", "revision", *fields})
+    settings = getattr(request.app.state, "selection_settings", None)
+    if settings is None:
+        fail(503, "configuration_unavailable", "سرویس انتخاب تستر موقتاً در دسترس نیست.")
+    try:
+        return await operation(request.app.state.db, settings, **body)
+    except PyMongoError:
+        logger.warning("Questionnaire flow database operation unavailable; reload context to recover.")
+        fail(503, "database_unavailable", "ارتباط با سرویس برقرار نشد. وضعیت را دوباره بررسی کنید.")
+
+
+@router.post("/questionnaire/answer")
+async def questionnaire_answer(request: Request):
+    return await handle_flow(request, flow.answer, {"question_id", "value"})
+
+
+@router.post("/questionnaire/complete")
+async def questionnaire_complete(request: Request):
+    return await handle_flow(request, flow.complete, set())
+
+
+@router.post("/draft")
+async def selection_draft(request: Request):
+    return await handle_flow(request, flow.draft, {"pids"})

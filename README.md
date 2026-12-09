@@ -828,4 +828,4 @@ Daily sales reports are served by this application at `POST /googlesheetapi/` wi
 
 ## Tester questionnaire (Phase 1)
 
-See [QUESTIONNAIRE.md](QUESTIONNAIRE.md) for the explicit import command, balanced allocation service, reporting and tests. This foundation is not wired into the live selection flow yet.
+See [QUESTIONNAIRE.md](QUESTIONNAIRE.md) for the explicit import command, balanced allocation service, reporting and tests. See [QUESTIONNAIRE_FLOW.md](QUESTIONNAIRE_FLOW.md) for the staged backend, first-open tracking, per-answer saves, split selection and final submission. The existing manual flow remains the production default until the UI and real matcher are ready.

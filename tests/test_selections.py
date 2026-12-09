@@ -97,6 +97,8 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.token = link.rsplit("/", 1)[1]
         self.db.collections[worker.SELECTIONS] = SelectionCollection(self.db, self.db[worker.SELECTIONS].documents)
         self.db[worker.SELECTIONS].documents[0]["_id"] = ObjectId()
+        # Existing regression suite models links issued before flow versioning.
+        self.db[worker.SELECTIONS].documents[0].pop("flow_version", None)
         self.db[worker.NOTIFICATIONS].documents.append({
             "order_id": self.source_order["_id"], "status": "accepted",
             "accepted_at": datetime.now(timezone.utc) - timedelta(seconds=1),

@@ -1,0 +1,131 @@
+"""Synthetic flow tests using the existing in-memory selection fixtures."""
+import copy
+import unittest
+from datetime import timedelta
+from unittest.mock import AsyncMock, patch
+
+from app import selection_config, selections as service
+from app.services.questionnaire import flow
+from app.services.questionnaire.bank import Schedule, read_bank
+from app.workers import tester_sms as worker
+from tests import test_selections as fixtures
+
+
+class FlowTests(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = fixtures.SelectionTests.asyncSetUp
+    call = fixtures.SelectionTests.call
+    stored_order = fixtures.SelectionTests.stored_order
+    selection = fixtures.SelectionTests.selection
+    freeze_window = fixtures.SelectionTests.freeze_window
+
+    def enable_v2(self, total=6):
+        customer, matcher = flow.split_capacity(total)
+        self.selection.update(flow_version=2, flow_stage='not_started', flow_revision=0,
+                              required_count=total, customer_count=customer, matcher_count=matcher)
+        schedule = Schedule(read_bank())
+        ids = schedule.question_ids(1)
+        form = {'questionnaire_version': 1, 'question_ids': ids, 'questions': [schedule.by_id[q] for q in ids]}
+        for method in ('get_or_assign', 'get_assignment'):
+            p = patch.object(flow, method, new_callable=AsyncMock, return_value=form)
+            setattr(self, method, p.start())
+            self.addCleanup(p.stop)
+        return form
+
+    async def step(self, path, **fields):
+        status, body, _ = await self.call(path, revision=self.selection['flow_revision'], **fields)
+        self.assertEqual(status, 200, body)
+        return body['selection']
+
+    async def complete_form(self, form):
+        for question in form['questions']:
+            await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
+        return await self.step('questionnaire/complete')
+
+    async def test_new_v1_open_once_no_assignment(self):
+        self.selection['flow_version'] = 1
+        self.assertNotIn('opened_at', self.selection)
+        with patch.object(flow, 'get_or_assign', new_callable=AsyncMock) as allocate:
+            self.assertEqual((await self.call())[0], 200)
+            opened = self.selection['opened_at']
+            self.assertEqual((await self.call())[0], 200)
+            allocate.assert_not_awaited()
+        self.assertEqual(self.selection['opened_at'], opened)
+        self.assertEqual((await self.call('submit', pids=self.pids))[0], 200)
+
+    async def test_open_late_without_form(self):
+        self.enable_v2()
+        self.freeze_window()
+        self.clock += timedelta(minutes=31)
+        self.stored_order['state'] = 'not_seen'
+        self.assertEqual((await self.call())[1]['selection']['availability'], 'expired')
+        self.assertIn('opened_at', self.selection)
+        self.get_or_assign.assert_not_awaited()
+        self.assertNotIn('questionnaire', self.selection)
+
+    async def test_full_flow_and_receipt(self):
+        form = self.enable_v2(7)
+        self.assertNotIn('opened_at', self.selection)
+        self.get_or_assign.assert_not_awaited()
+        self.assertEqual((await self.call())[0], 200)
+        self.assertEqual((await self.call())[1]['selection']['questions'], form['questions'])
+        self.get_or_assign.assert_awaited_once()
+        self.assertEqual((await self.call('submit', pids=['1', '2', '3', '4']))[0], 409)
+        self.assertEqual((await self.call('questionnaire/complete', revision=self.selection['flow_revision']))[0], 422)
+        self.assertEqual((await self.call('questionnaire/answer', revision=self.selection['flow_revision'], question_id=131, value='bad'))[0], 422)
+        await self.step('questionnaire/answer', question_id=131, value='feminine')
+        self.assertEqual(self.selection['questionnaire']['answers']['131']['value'], 'feminine')
+        self.assertEqual((await self.call('questionnaire/answer', revision=1, question_id=131, value='unisex'))[0], 409)
+        result = await self.complete_form(form)
+        self.assertEqual(result['flow_stage'], 'matching')
+        self.assertEqual((await self.call('questionnaire/answer', revision=self.selection['flow_revision'], question_id=131, value='unisex'))[0], 409)
+        data = await flow.matcher_input(self.db, self.config, self.token, self.selection['flow_revision'])
+        self.assertEqual(data['required_count'], 3)
+        self.assertEqual(len(data['answers']), 6)
+        # This is a trusted synthetic result, not a real matcher or public route.
+        await flow.store_matcher_result(self.db, self.config, self.token, data['flow_revision'],
+            answer_revision=data['answer_revision'], version='test-fixture', pids=['1', '2', '3'])
+        self.assertEqual((await self.call('draft', revision=self.selection['flow_revision'], pids=['1']))[0], 422)
+        await self.step('draft', pids=['4'])
+        self.assertNotIn('recommended_products', self.stored_order)
+        self.assertEqual((await self.call())[1]['selection']['customer']['selected_pids'], ['4'])
+        await self.step('draft', pids=['4', '5', '6', '7'])
+        self.assertEqual(self.selection['flow_stage'], 'confirmation')
+        await self.step('draft', pids=['4'])
+        self.assertEqual(self.selection['flow_stage'], 'customer_selection')
+        await self.step('draft', pids=['4', '5', '6', '7'])
+        self.assertEqual((await self.call('submit', pids=['4', '5', '6', '8']))[0], 409)
+        self.fresh_catalog.return_value = self.rows[1:]
+        self.assertEqual((await self.call('submit', pids=['4', '5', '6', '7']))[0], 409)
+        self.assertNotIn('recommended_products', self.stored_order)
+        self.fresh_catalog.return_value = self.rows
+        self.assertEqual((await self.call('submit', pids=['4', '5', '6', '7']))[0], 200)
+        self.assertEqual(self.selection['flow_stage'], 'completed')
+        self.assertEqual(self.selection['selection_breakdown'], {'matcher_pids': ['1','2','3'], 'customer_pids': ['4','5','6','7']})
+        self.assertEqual(self.stored_order['recommended_products'], [r['name'] for r in self.rows[:7]])
+        self.assertNotIn('selection_breakdown', self.stored_order)
+        before = copy.deepcopy(self.stored_order)
+        self.assertEqual((await self.call('submit', pids=['4', '5', '6', '7']))[0], 200)
+        self.assertEqual(self.stored_order, before)
+
+    async def test_expired_answer_preserves_saved_data(self):
+        self.enable_v2()
+        self.assertEqual((await self.call())[0], 200)
+        await self.step('questionnaire/answer', question_id=131, value='feminine')
+        self.freeze_window()
+        self.clock += timedelta(minutes=31)
+        self.assertEqual((await self.call('questionnaire/answer', revision=self.selection['flow_revision'], question_id=131, value='unisex'))[0], 410)
+        self.assertEqual(self.selection['questionnaire']['answers']['131']['value'], 'feminine')
+        self.assertNotIn('recommended_products', self.stored_order)
+
+    async def test_new_link_stamps_frozen_flow_and_no_open(self):
+        db = fixtures.FakeDatabase([])
+        oid = fixtures.ObjectId()
+        with patch.object(selection_config, 'TESTER_SELECTION_FLOW_VERSION', 2), patch.object(selection_config, 'TESTER_SELECTION_COUNT', 7):
+            await worker.ensure_selection(db[worker.SELECTIONS], oid, self.config)
+        saved = copy.deepcopy(db[worker.SELECTIONS].documents[0])
+        self.assertEqual((saved['flow_version'], saved['customer_count'], saved['matcher_count']), (2, 4, 3))
+        self.assertNotIn('opened_at', saved)
+        self.assertNotIn('questionnaire', saved)
+        with patch.object(selection_config, 'TESTER_SELECTION_FLOW_VERSION', 1), patch.object(selection_config, 'TESTER_SELECTION_COUNT', 6):
+            await worker.ensure_selection(db[worker.SELECTIONS], oid, self.config)
+        self.assertEqual(db[worker.SELECTIONS].documents[0], saved)

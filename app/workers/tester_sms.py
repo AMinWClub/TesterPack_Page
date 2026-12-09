@@ -304,7 +304,13 @@ def worker_collections(db, settings: WorkerSettings) -> dict:
 
 
 async def ensure_selection(selections, order_id, settings: WorkerSettings) -> str:
-    from app.selection_config import TESTER_SELECTION_COUNT
+    from app.selection_config import TESTER_SELECTION_COUNT, TESTER_SELECTION_FLOW_VERSION
+    from app.services.questionnaire.flow_rules import split_capacity
+
+    flow = {"flow_version": TESTER_SELECTION_FLOW_VERSION}
+    if TESTER_SELECTION_FLOW_VERSION == 2:
+        customer_count, matcher_count = split_capacity(TESTER_SELECTION_COUNT)
+        flow.update(flow_stage="not_started", flow_revision=0, customer_count=customer_count, matcher_count=matcher_count)
 
     token = token_for_order(order_id, settings.token_secret)
     token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
@@ -315,6 +321,7 @@ async def ensure_selection(selections, order_id, settings: WorkerSettings) -> st
             "token_version": TOKEN_VERSION,
             "status": "pending",
             "required_count": TESTER_SELECTION_COUNT,
+            **flow,
             "created_at": datetime.now(timezone.utc),
         }}, upsert=True)
     except DuplicateKeyError:

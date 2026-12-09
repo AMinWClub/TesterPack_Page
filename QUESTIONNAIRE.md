@@ -1,8 +1,6 @@
 # Tester questionnaire — Phase 1
 
-This is an opt-in backend foundation. No public route, context hook, frontend,
-answer persistence, matcher, Cron job or existing six-tester submission is changed.
-No forms are allocated merely by importing the bank or running the existing application.
+This document describes the Phase 1 bank and allocator. See [QUESTIONNAIRE_FLOW.md](QUESTIONNAIRE_FLOW.md) for the Phase 2 context hook, answers, staged selection and rollout. No forms are allocated merely by importing the bank, issuing links or running the application; v2 active contexts allocate on demand.
 
 ## Import
 

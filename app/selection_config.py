@@ -15,3 +15,14 @@ def read_selection_count():
 
 
 TESTER_SELECTION_COUNT = read_selection_count()
+
+
+def read_flow_version():
+    raw = os.getenv("TESTER_SELECTION_FLOW_VERSION", "1")
+    if raw not in {"1", "2"}:
+        raise ValueError("TESTER_SELECTION_FLOW_VERSION must be 1 or 2.")
+    return int(raw)
+
+
+# Only new links use this setting. Keep 1 until both UI and real matcher are ready.
+TESTER_SELECTION_FLOW_VERSION = read_flow_version()

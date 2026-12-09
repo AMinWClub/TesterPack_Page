@@ -72,6 +72,8 @@ class SelectionMongoTests(unittest.IsolatedAsyncioTestCase):
         await self.db.fragrantica_products.insert_one({"pid": "1", "name": "Must not be saved instead of primary name"})
         await worker.create_indexes(worker.worker_collections(self.db, self.config))
         self.token = (await worker.ensure_selection(self.db[worker.SELECTIONS], self.source_order["_id"], self.config)).rsplit("/", 1)[1]
+        # Historic regression scenarios use a pre-flow-version link.
+        await self.db[worker.SELECTIONS].update_one({"order_id": self.source_order["_id"]}, {"$unset": {"flow_version": ""}})
         await self.db[worker.NOTIFICATIONS].insert_one({
             "order_id": self.source_order["_id"], "status": "accepted",
             "accepted_at": datetime.now(timezone.utc) - timedelta(seconds=1),

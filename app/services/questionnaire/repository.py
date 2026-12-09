@@ -66,6 +66,15 @@ async def resolve(banks, assignment, schedule=None):
             "questions": [schedule.by_id[qid] for qid in ids]}
 
 
+async def get_assignment(db, order_id):
+    """Read an existing assignment without consuming a new sequence."""
+    banks, assignments = collections(db)
+    existing = await assignments.find_one({"_id": order_id})
+    if existing is None:
+        raise QuestionnaireError("Stored questionnaire assignment is missing")
+    return await resolve(banks, existing)
+
+
 async def get_or_assign(db, order_id, version=VERSION):
     """Allocate once per order. This is an internal service, NOT an auth boundary.
 
