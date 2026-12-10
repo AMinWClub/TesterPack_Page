@@ -8,7 +8,8 @@ import math
 
 from app.services.questionnaire.bank import fingerprint
 
-VERSION = "pack-matcher-v1"
+VERSION = "pack-matcher-v1.2"
+DIRECT_NEGATIVE_PRIORITY = 2.0
 PACK_PATH = Path(__file__).resolve().parents[3] / "data" / "tester_packs.json"
 BANDS = {"core": 4, "near": 2, "medium": 2, "far": 2}
 SILLAGE = ("intimate", "moderate", "strong", "enormous")
@@ -147,18 +148,25 @@ def prepare_signals(profile, core_features):
         key = (signal["field"], signal["mode"], signal["polarity"], tuple(sorted(signal["values"])))
         if key not in unique or signal["weight"] > unique[key]["weight"]:
             unique[key] = signal
-    signals = list(unique.values())
-    active, ignored = [], []
-    for s in signals:
-        stronger = [t for t in signals if t["field"] == s["field"] and t["weight"] > s["weight"]]
+    # Only informative signals may suppress a weaker conflicting signal.
+    # Keep raw evidence in the profile, including direct negative preferences.
+    informative, ignored = [], []
+    for s in unique.values():
+        values = [v for item in core_features if (v := signal_value(s, item)) is not None]
+        if not values or max(values)-min(values) < 1e-9:
+            ignored.append({"question_id": s["question_id"], "reason": "non_discriminative_or_missing"})
+        else:
+            informative.append(s)
+    active = []
+    for s in informative:
+        stronger = [t for t in informative if t["field"] == s["field"] and t["weight"] > s["weight"]]
         conflict = any(
             (s["mode"] == t["mode"] == "target" and s["values"] != t["values"])
             or (s["polarity"] != t["polarity"] and bool(set(s["values"]) & set(t["values"])))
             for t in stronger
         )
-        values = [v for item in core_features if (v := signal_value(s, item)) is not None]
-        if conflict or not values or max(values)-min(values) < 1e-9:
-            ignored.append({"question_id": s["question_id"], "reason": "conflict" if conflict else "non_discriminative_or_missing"})
+        if conflict:
+            ignored.append({"question_id": s["question_id"], "reason": "conflict"})
         else:
             active.append(s)
     return active, ignored
@@ -172,17 +180,32 @@ def group_signals(signals):
 
 
 def perfume_score(item, groups):
-    """Unknown stays neutral. Fixed denominator across the candidate pool."""
+    """Bound direct dislikes separately from ordinary weighted satisfaction.
+
+    Unknown stays neutral. Direct note/accord dislikes use the largest weighted
+    recorded presence as a risk, not another group in the ordinary average.
+    """
     if not groups:
         return None
     total = weight = 0.
-    for signals in groups.values():
-        budget = max(s["weight"] for s in signals)
+    direct_risks = []
+    for (field, polarity), signals in groups.items():
         raw = [(signal_value(s, item), s["weight"]) for s in signals]
+        if polarity == "negative" and field in {"notes", "mainAccords"}:
+            direct_risks.extend((1 - (.5 if v is None else v))*w for v,w in raw)
+            continue
+        budget = max(s["weight"] for s in signals)
         satisfaction = sum((.5 if v is None else v)*w for v,w in raw) / sum(w for _,w in raw)
         total += budget * satisfaction
         weight += budget
-    return total/weight
+    if not direct_risks:
+        return total / weight
+    avoidance = 1 - max(direct_risks)
+    if not weight:
+        return avoidance
+    # Keep the 0..1 score range; a full-strength recorded dislike cannot
+    # be outweighed by ordinary positive evidence on a single perfume.
+    return (total / weight + DIRECT_NEGATIVE_PRIORITY * avoidance) / (1 + DIRECT_NEGATIVE_PRIORITY)
 
 
 def pack_score(scores):
@@ -217,6 +240,15 @@ def match(profile, pack_data, fragrance_features, *, rng=None):
     ties = [r for r in ranked if abs((r[1] or 0)-(best[1] or 0)) < 1e-9 and abs(r[2]-best[2]) < 1e-9]
     selected, score, _ = rng.choice(ties)
     fallback = not groups
+
+    def reported_score(pid):
+        # Keep neutral imputation for ranking, but do not report it as a
+        # measured match when none of the scoring fields are available.
+        item = fragrance_features.get(pid, {})
+        if not any(item.get(field) is not None for field, _ in groups):
+            return None
+        return scores.get(pid)
+
     # Distinct signal groups, not calibrated statistical confidence.
     return {"matcher_version": VERSION, "pack_version": pack_data["pack_version"],
             "pack_sha256": fingerprint(pack_data), "mapping_sha256": profile["mapping_sha256"],
@@ -227,4 +259,4 @@ def match(profile, pack_data, fragrance_features, *, rng=None):
             "evidence_weight": sum(max(s["weight"] for s in group) for group in groups.values()),
             "ignored_signals": ignored,
             "ranking": [{"pack_id": p["pack_id"], "score": v, "longevity_tiebreak": t} for p,v,t in ranked],
-            "perfumes": [{**s, "score": scores.get(s["pid"])} for s in selected["slots"]]}
+            "perfumes": [{**s, "score": reported_score(s["pid"])} for s in selected["slots"]]}
