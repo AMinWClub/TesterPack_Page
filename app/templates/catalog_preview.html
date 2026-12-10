@@ -21,8 +21,8 @@
   <link rel="stylesheet" href="/frontend/catalog.css?v=6" />
   <link rel="stylesheet" href="/frontend/selection.css?v=6" />
   <script src="/frontend/app.js?v=11" defer></script>
-  <link rel="stylesheet" href="/frontend/catalog-preview.css?v=23" />
-  <script src="/frontend/catalog-preview.js?v=15" defer></script>
+  <link rel="stylesheet" href="/frontend/catalog-preview.css?v=24" />
+  <script src="/frontend/catalog-preview.js?v=16" defer></script>
 </head>
 <body class="catalog-preview">
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -90,8 +90,12 @@
 <div class="stage-heading"><h2 id="stageTitle" tabindex="-1">شناخت سلیقه‌ی تو</h2><span id="previewStageLabel">مرحله ۱ از ۲</span></div>
 <div class="paper-stack" id="questionStack"><section class="question-paper" aria-label="پرسش‌نامه"><div class="paper-header"><span id="questionCounter" aria-live="polite">سؤال ۱ از ۶</span><div class="question-progress" id="questionProgress" aria-label="پیشرفت پرسشنامه" role="progressbar" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="question-panel" id="questionPanel"></div></section></div>
 <section class="selection-intro" id="selectionIntro" aria-labelledby="selectionIntroTitle" hidden>
-  <h2 id="selectionIntroTitle" tabindex="-1"><span>حالا وقتشه</span> <span><strong>__CUSTOMER_COUNT_FA__</strong> تا از عطرای پکت رو</span> <span>خودت انتخاب کنی!</span></h2>
-  <button class="start-btn" id="continueToCatalog" type="button">ادامه <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+  <h2 id="selectionIntroTitle" tabindex="-1">پک پیشنهادی تو</h2>
+  <div id="packMatchResult" class="pack-match-result" aria-live="polite"></div>
+  <p class="pack-match-note">این نتیجه آزمایشی است و سفارشی ثبت نمی‌شود.</p>
+  <button id="downloadMatch" class="preview-back" type="button">دریافت نتیجه تست (JSON)</button>
+  <p class="pack-match-note">در صورت تمایل، کاتالوگ انتخاب دستی قبلی را هم آزمایش کن؛ این انتخاب‌ها مستقل از پک پیشنهادی هستند.</p>
+  <button class="start-btn" id="continueToCatalog" type="button">مشاهده کاتالوگ <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
 </section>
 </section>
     <section class="wrap selection-notice" id="selectionNotice" aria-labelledby="selectionNoticeTitle" role="status" hidden>

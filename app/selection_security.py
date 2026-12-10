@@ -63,7 +63,7 @@ class SelectionSecurity:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope["path"]
-        private = is_selection_path(path) or path.startswith("/api/tester/selection/") or path in {"/", "/frontend/index.html"}
+        private = is_selection_path(path) or path.startswith("/api/tester/selection/") or path in {"/", "/frontend/index.html", "/api/tester/preview/match"}
         if not private:
             return await self.app(scope, receive, send)
 
@@ -75,9 +75,11 @@ class SelectionSecurity:
                 message["headers"] += [(key.lower().encode(), value.encode()) for key, value in PRIVATE_HEADERS.items()]
             await send(message)
 
-        if path.startswith("/api/tester/selection/"):
+        if path.startswith("/api/tester/selection/") or path == "/api/tester/preview/match":
             now = monotonic()
             key = (scope.get("client") or ("unknown",))[0]
+            if path == "/api/tester/preview/match":
+                key = ("preview", key)
             started, count = self.clients.pop(key, (now, 0))
             if now - started >= 60:
                 started, count = now, 0

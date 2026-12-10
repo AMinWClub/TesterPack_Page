@@ -455,13 +455,14 @@ reviewCards.addEventListener('click', event => {
   }
 });
 
-// Catalog-only prototype. Answers are intentionally ephemeral and never sent to any API.
+// Read-only pack matcher preview; answers are sent only to the preview API.
 {
   const byId = $;
   const fa = n => Number(n).toLocaleString('fa-IR', {useGrouping:false});
   const questions = JSON.parse(byId('previewQuestions').textContent);
   const answers = new Map();
   let step = 0;
+  let matchResult = null;
   const panel = byId('questionPanel');
   const questionStack = byId('questionStack');
   const stageTitle = byId('stageTitle');
@@ -550,6 +551,30 @@ reviewCards.addEventListener('click', event => {
   function element(tag, className, text) {
     const node = document.createElement(tag); if(className)node.className=className; if(text!==undefined)node.textContent=text; return node;
   }
+  function showMatch(result) {
+    matchResult = result;
+    const target = byId('packMatchResult');
+    const heading = element('h3', '', `${result.pack_id} — ${result.olfactory_group_fa}`);
+    const detail = element('p', 'pack-match-note', result.fallback
+      ? 'شناخت کافی برای تطبیق دقیق به دست نیامد؛ یک پک از جامعه انتخابی تو پیشنهاد شد.'
+      : 'این ده رایحه برای تجربه و کشف سلیقه تو پیشنهاد شده‌اند.');
+    const list = element('ol', 'pack-match-list');
+    for (const perfume of result.perfumes) {
+      list.append(element('li', '', perfume.name_fa || perfume.name));
+    }
+    target.replaceChildren(heading, detail, list);
+  }
+
+  byId('downloadMatch').addEventListener('click', () => {
+    if (!matchResult) return;
+    const blob = new Blob([JSON.stringify(matchResult, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = `tester-match-${matchResult.pack_id}.json`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
   function showQuestion(focus=false) {
     const question = questions[step];
     byId('questionCounter').textContent = `سؤال ${fa(step+1)} از ${fa(questions.length)}`;
@@ -577,6 +602,31 @@ reviewCards.addEventListener('click', event => {
       if(answers.size!==questions.length)return;
       questionStack.inert=true;
       questionStack.setAttribute('aria-busy','true');
+      next.textContent = 'در حال بررسی…';
+      try {
+        const response = await fetch('/api/tester/preview/match', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({question_ids:questions.map(q=>q.question_id), answers:Object.fromEntries(answers)})
+        });
+        if (!response.ok) throw new Error('Match request failed');
+        const result = await response.json();
+        if (!result.pack_id || !Array.isArray(result.perfumes) || result.perfumes.length !== 10)
+          throw new Error('Invalid match result');
+        showMatch(result);
+      } catch (error) {
+        questionStack.inert=false;
+        questionStack.removeAttribute('aria-busy');
+        next.textContent='تلاش دوباره';
+        let notice = panel.querySelector('.pack-match-error');
+        if (!notice) {
+          notice=element('p','pack-match-error');
+          notice.setAttribute('role','alert');
+          panel.append(notice);
+        }
+        notice.textContent='دریافت نتیجه ممکن نشد. پاسخ‌های تو حفظ شده‌اند؛ دوباره تلاش کن.';
+        next.focus();
+        return;
+      }
       try {
         await packQuestionPaper(questionStack.querySelector('.question-paper'));
       } catch (error) {

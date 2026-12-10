@@ -1,0 +1,2723 @@
+{
+  "schema_version": 1,
+  "pack_version": "management-2026-11-29",
+  "source_updated_at": "2026-11-29T16:15:51.922Z",
+  "packs": [
+    {
+      "pack_id": "M01",
+      "gender": "men",
+      "olfactory_group_fa": "مرکبات تازه با پرتقال و زنجبیل",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7262",
+          "canonical_pid": "7262",
+          "name": "Afternoon Swim",
+          "name_fa": "لویی ویتون افترنون سوییم",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "6843",
+          "canonical_pid": "6843",
+          "name": "Imagination",
+          "name_fa": "عطر ادکلن لویی ویتون ایمجینیشن",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "6144",
+          "canonical_pid": "6144",
+          "name": "Blue Moon Ginger Dash",
+          "name_fa": "بلو مون جینجر دش",
+          "brand": "By Kilian"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7742",
+          "canonical_pid": "7742",
+          "name": "Allure Homme Sport",
+          "name_fa": "عطر ادکلن شنل الور هوم  اسپرت",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7263",
+          "canonical_pid": "7263",
+          "name": "L’Immensité",
+          "name_fa": "عطر ادکلن لویی ویتون ال ایمنسیت",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7038",
+          "canonical_pid": "7038",
+          "name": "Tygar",
+          "name_fa": "عطر ادکلن بولگاری تایگار",
+          "brand": "Bvlgari"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5562",
+          "canonical_pid": "5562",
+          "name": "Althaïr",
+          "name_fa": "د مارلی آلتایر",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "6053",
+          "canonical_pid": "6053",
+          "name": "Torino22",
+          "name_fa": "زرجف تورینو 22",
+          "brand": "Xerjoff"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7683",
+          "canonical_pid": "7683",
+          "name": "Emporio Armani Stronger With You",
+          "name_fa": "استرانگر ویت یو",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "6389",
+          "canonical_pid": "6389",
+          "name": "Falcon Leather",
+          "name_fa": "عطر ادکلن متیر پریمیر فالکون لدر",
+          "brand": "Matière Première"
+        }
+      ]
+    },
+    {
+      "pack_id": "M02",
+      "gender": "men",
+      "olfactory_group_fa": "مرکبات سبز با چوب و مُشک",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7495",
+          "canonical_pid": "7495",
+          "name": "Mefisto",
+          "name_fa": "عطر ادکلن کازاموراتی مفیستو زرجف",
+          "brand": "Casamorati 1888"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7563",
+          "canonical_pid": "7563",
+          "name": "Elysium Pour Homme Parfum",
+          "name_fa": "الیسیوم پور هوم پارفوم",
+          "brand": "Roja Dove"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7745",
+          "canonical_pid": "7745",
+          "name": "Bleu de Chanel",
+          "name_fa": "عطر ادکلن شنل بلو د شنل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7727",
+          "canonical_pid": "7727",
+          "name": "Silver Mountain Water",
+          "name_fa": "عطر ادکلن کرید سیلور مانتین واتر",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7286",
+          "canonical_pid": "7286",
+          "name": "Allure Homme Edition Blanche",
+          "name_fa": "الور هوم ادیشن بلانش",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7263",
+          "canonical_pid": "7263",
+          "name": "L’Immensité",
+          "name_fa": "عطر ادکلن لویی ویتون ال ایمنسیت",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7292",
+          "canonical_pid": "6086",
+          "name": "Sauvage Elixir",
+          "name_fa": "عطر ادکلن دیور ساواج الکسیر",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7531",
+          "canonical_pid": "7531",
+          "name": "Ombré Leather (2018)",
+          "name_fa": "عطر ادکلن تام فورد آمبر لدر",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "4406",
+          "canonical_pid": "4406",
+          "name": "Emporio Armani Stronger With You Intensely",
+          "name_fa": "استرانگر ویت یو اینتنسلی",
+          "brand": "Giorgio Armani"
+        }
+      ]
+    },
+    {
+      "pack_id": "M03",
+      "gender": "men",
+      "olfactory_group_fa": "مرکبات و ادویه‌های خنک با آمبروکسان",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7263",
+          "canonical_pid": "7263",
+          "name": "L’Immensité",
+          "name_fa": "عطر ادکلن لویی ویتون ال ایمنسیت",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7507",
+          "canonical_pid": "7507",
+          "name": "Versace Pour Homme Dylan Blue",
+          "name_fa": "ورساچه دیلن بلو",
+          "brand": "Versace"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "6843",
+          "canonical_pid": "6843",
+          "name": "Imagination",
+          "name_fa": "عطر ادکلن لویی ویتون ایمجینیشن",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7708",
+          "canonical_pid": "7708",
+          "name": "Sauvage",
+          "name_fa": "عطر ادکلن دیور ساواج",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7585",
+          "canonical_pid": "7585",
+          "name": "Percival",
+          "name_fa": "عطر ادکلن د مارلی پرسیوال",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7745",
+          "canonical_pid": "7745",
+          "name": "Bleu de Chanel",
+          "name_fa": "عطر ادکلن شنل بلو د شنل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7292",
+          "canonical_pid": "6086",
+          "name": "Sauvage Elixir",
+          "name_fa": "عطر ادکلن دیور ساواج الکسیر",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7725",
+          "canonical_pid": "7725",
+          "name": "Aventus",
+          "name_fa": "عطر ادکلن کرید اونتوس مردانه",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7531",
+          "canonical_pid": "7531",
+          "name": "Ombré Leather (2018)",
+          "name_fa": "عطر ادکلن تام فورد آمبر لدر",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5811",
+          "canonical_pid": "5811",
+          "name": "Le Male Elixir",
+          "name_fa": "له میل الکسیر",
+          "brand": "Jean Paul Gaultier"
+        }
+      ]
+    },
+    {
+      "pack_id": "M04",
+      "gender": "men",
+      "olfactory_group_fa": "اسطوخودوس و سدر با ادویه‌های خنک",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "5220",
+          "canonical_pid": "5220",
+          "name": "For Him Vetiver Musc",
+          "name_fa": "عطر ادکلن نارسیسو رودریگز فور هیم وتیور ماسک",
+          "brand": "Narciso Rodriguez"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "6922",
+          "canonical_pid": "6922",
+          "name": "L'Eau Bleue d'Issey Pour Homme",
+          "name_fa": "لئو بلو ایسی میاکه",
+          "brand": "Issey Miyake"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7737",
+          "canonical_pid": "7737",
+          "name": "Egoiste Platinum",
+          "name_fa": "اگویست پلاتینیوم",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7560",
+          "canonical_pid": "7560",
+          "name": "Opulent Shaik Classic No 77",
+          "name_fa": "اپولنت شیخ کلاسیک ۷۷",
+          "brand": "Shaik"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7292",
+          "canonical_pid": "6086",
+          "name": "Sauvage Elixir",
+          "name_fa": "عطر ادکلن دیور ساواج الکسیر",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7745",
+          "canonical_pid": "7745",
+          "name": "Bleu de Chanel",
+          "name_fa": "عطر ادکلن شنل بلو د شنل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7727",
+          "canonical_pid": "7727",
+          "name": "Silver Mountain Water",
+          "name_fa": "عطر ادکلن کرید سیلور مانتین واتر",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7712",
+          "canonical_pid": "7712",
+          "name": "Dior Homme Intense 2011",
+          "name_fa": "عطر ادکلن دیور هوم اینتنس",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5811",
+          "canonical_pid": "5811",
+          "name": "Le Male Elixir",
+          "name_fa": "له میل الکسیر",
+          "brand": "Jean Paul Gaultier"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "7124",
+          "canonical_pid": "7124",
+          "name": "Molecule 02",
+          "name_fa": "مولکول ۰۲ †",
+          "brand": "Escentric Molecules"
+        }
+      ]
+    },
+    {
+      "pack_id": "M05",
+      "gender": "men",
+      "olfactory_group_fa": "آناناس و پچولی با زمینهٔ چوبی",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7585",
+          "canonical_pid": "7585",
+          "name": "Percival",
+          "name_fa": "عطر ادکلن د مارلی پرسیوال",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "6204",
+          "canonical_pid": "6204",
+          "name": "Absolu Aventus",
+          "name_fa": "عطر ادکلن کرید اونتوس ابسولو †",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "6948",
+          "canonical_pid": "6948",
+          "name": "Hacivat",
+          "name_fa": "حاجیوات",
+          "brand": "Nishane"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7555",
+          "canonical_pid": "7555",
+          "name": "Accento",
+          "name_fa": "اکسنتو",
+          "brand": "Sospiro Perfumes"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7286",
+          "canonical_pid": "7286",
+          "name": "Allure Homme Edition Blanche",
+          "name_fa": "الور هوم ادیشن بلانش",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7302",
+          "canonical_pid": "7302",
+          "name": "Aventus 10th Anniversary",
+          "name_fa": "عطر ادکلن کرید اونتوس ۱۰ انیورساری",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7263",
+          "canonical_pid": "7263",
+          "name": "L’Immensité",
+          "name_fa": "عطر ادکلن لویی ویتون ال ایمنسیت",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "6843",
+          "canonical_pid": "6843",
+          "name": "Imagination",
+          "name_fa": "عطر ادکلن لویی ویتون ایمجینیشن",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7729",
+          "canonical_pid": "7729",
+          "name": "Green Irish Tweed",
+          "name_fa": "گرین آیریش تویید",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5811",
+          "canonical_pid": "5811",
+          "name": "Le Male Elixir",
+          "name_fa": "له میل الکسیر",
+          "brand": "Jean Paul Gaultier"
+        }
+      ]
+    },
+    {
+      "pack_id": "M06",
+      "gender": "men",
+      "olfactory_group_fa": "چوب و خزهٔ بلوط با مرکبات",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "6948",
+          "canonical_pid": "6948",
+          "name": "Hacivat",
+          "name_fa": "حاجیوات",
+          "brand": "Nishane"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "5901",
+          "canonical_pid": "5901",
+          "name": "Terre d'Hermes Parfum",
+          "name_fa": "عطر ادکلن هرمس تق د هرمس",
+          "brand": "Hermès"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7530",
+          "canonical_pid": "7530",
+          "name": "Grey Vetiver",
+          "name_fa": "عطر ادکلن تام فورد گری وتیور",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7587",
+          "canonical_pid": "7587",
+          "name": "Kalan",
+          "name_fa": "عطر ادکلن د مارلی کالان",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7745",
+          "canonical_pid": "7745",
+          "name": "Bleu de Chanel",
+          "name_fa": "عطر ادکلن شنل بلو د شنل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "6204",
+          "canonical_pid": "6204",
+          "name": "Absolu Aventus",
+          "name_fa": "عطر ادکلن کرید اونتوس ابسولو †",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7725",
+          "canonical_pid": "7725",
+          "name": "Aventus",
+          "name_fa": "عطر ادکلن کرید اونتوس مردانه",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "6843",
+          "canonical_pid": "6843",
+          "name": "Imagination",
+          "name_fa": "عطر ادکلن لویی ویتون ایمجینیشن",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7124",
+          "canonical_pid": "7124",
+          "name": "Molecule 02",
+          "name_fa": "مولکول ۰۲ †",
+          "brand": "Escentric Molecules"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "7683",
+          "canonical_pid": "7683",
+          "name": "Emporio Armani Stronger With You",
+          "name_fa": "استرانگر ویت یو",
+          "brand": "Giorgio Armani"
+        }
+      ]
+    },
+    {
+      "pack_id": "M07",
+      "gender": "men",
+      "olfactory_group_fa": "چرم و زعفران با زمینهٔ چوبی",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7533",
+          "canonical_pid": "7533",
+          "name": "Tuscan Leather",
+          "name_fa": "عطر ادکلن تام فورد توسکان لدر",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "5301",
+          "canonical_pid": "5301",
+          "name": "Oud Maracujá",
+          "name_fa": "Oud Maracujá",
+          "brand": "Maison Crivelli"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7531",
+          "canonical_pid": "7531",
+          "name": "Ombré Leather (2018)",
+          "name_fa": "عطر ادکلن تام فورد آمبر لدر",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7756",
+          "canonical_pid": "7756",
+          "name": "CH Men",
+          "name_fa": "سی اچ مردانه",
+          "brand": "Carolina Herrera"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6225",
+          "canonical_pid": "6225",
+          "name": "Haltane",
+          "name_fa": "عطر ادکلن پارفومز د مارلی هالتان †",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "6052",
+          "canonical_pid": "6052",
+          "name": "Imperial Valley",
+          "name_fa": "عطر ادکلن قیصا ایمپریال والی †",
+          "brand": "Gissah"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7745",
+          "canonical_pid": "7745",
+          "name": "Bleu de Chanel",
+          "name_fa": "عطر ادکلن شنل بلو د شنل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5562",
+          "canonical_pid": "5562",
+          "name": "Althaïr",
+          "name_fa": "د مارلی آلتایر",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7116",
+          "canonical_pid": "7116",
+          "name": "Accento",
+          "name_fa": "اکسنتو",
+          "brand": "Xerjoff"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "6843",
+          "canonical_pid": "6843",
+          "name": "Imagination",
+          "name_fa": "عطر ادکلن لویی ویتون ایمجینیشن",
+          "brand": "Louis Vuitton"
+        }
+      ]
+    },
+    {
+      "pack_id": "M08",
+      "gender": "men",
+      "olfactory_group_fa": "چوب صندل و هل با ادویه‌های گرم",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7532",
+          "canonical_pid": "7532",
+          "name": "Oud Wood",
+          "name_fa": "تام فورد عود وود",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7528",
+          "canonical_pid": "7528",
+          "name": "Noir Extreme",
+          "name_fa": "نویر اکستریم",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7691",
+          "canonical_pid": "7691",
+          "name": "The One Royal Night",
+          "name_fa": "د وان رویال نایت",
+          "brand": "Dolce&Gabbana"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7500",
+          "canonical_pid": "7500",
+          "name": "Alexandria II",
+          "name_fa": "عطر ادکلن زرجف الکساندریا ۲",
+          "brand": "Xerjoff"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7292",
+          "canonical_pid": "6086",
+          "name": "Sauvage Elixir",
+          "name_fa": "عطر ادکلن دیور ساواج الکسیر",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7575",
+          "canonical_pid": "7575",
+          "name": "The Tragedy of Lord George",
+          "name_fa": "عطر ادکلن پنهالیگونز لورد جورج †",
+          "brand": "Penhaligon's"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5811",
+          "canonical_pid": "5811",
+          "name": "Le Male Elixir",
+          "name_fa": "له میل الکسیر",
+          "brand": "Jean Paul Gaultier"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7745",
+          "canonical_pid": "7745",
+          "name": "Bleu de Chanel",
+          "name_fa": "عطر ادکلن شنل بلو د شنل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5815",
+          "canonical_pid": "5815",
+          "name": "MYSLF Eau de Parfum",
+          "name_fa": "عطر ادکلن ایوسن لورن مای سلف",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "6843",
+          "canonical_pid": "6843",
+          "name": "Imagination",
+          "name_fa": "عطر ادکلن لویی ویتون ایمجینیشن",
+          "brand": "Louis Vuitton"
+        }
+      ]
+    },
+    {
+      "pack_id": "M09",
+      "gender": "men",
+      "olfactory_group_fa": "عود و کهربا با رایحهٔ بالزامی",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7812",
+          "canonical_pid": "7812",
+          "name": "Interlude Man",
+          "name_fa": "آمواج اینترلود من",
+          "brand": "Amouage"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "5813",
+          "canonical_pid": "5813",
+          "name": "Purpose",
+          "name_fa": "آمواج پرپس",
+          "brand": "Amouage"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7575",
+          "canonical_pid": "7575",
+          "name": "The Tragedy of Lord George",
+          "name_fa": "عطر ادکلن پنهالیگونز لورد جورج †",
+          "brand": "Penhaligon's"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7272",
+          "canonical_pid": "7272",
+          "name": "Ombre Nomade",
+          "name_fa": "عطر ادکلن لویی ویتون آمبر نومد",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7500",
+          "canonical_pid": "7500",
+          "name": "Alexandria II",
+          "name_fa": "عطر ادکلن زرجف الکساندریا ۲",
+          "brand": "Xerjoff"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "6225",
+          "canonical_pid": "6225",
+          "name": "Haltane",
+          "name_fa": "عطر ادکلن پارفومز د مارلی هالتان †",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5562",
+          "canonical_pid": "5562",
+          "name": "Althaïr",
+          "name_fa": "د مارلی آلتایر",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7263",
+          "canonical_pid": "7263",
+          "name": "L’Immensité",
+          "name_fa": "عطر ادکلن لویی ویتون ال ایمنسیت",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7683",
+          "canonical_pid": "7683",
+          "name": "Emporio Armani Stronger With You",
+          "name_fa": "استرانگر ویت یو",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "7727",
+          "canonical_pid": "7727",
+          "name": "Silver Mountain Water",
+          "name_fa": "عطر ادکلن کرید سیلور مانتین واتر",
+          "brand": "Creed"
+        }
+      ]
+    },
+    {
+      "pack_id": "M10",
+      "gender": "men",
+      "olfactory_group_fa": "تنباکوی شیرین و ادویه‌های گرم",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7518",
+          "canonical_pid": "7518",
+          "name": "Spicebomb",
+          "name_fa": "اسپایس بمب",
+          "brand": "Viktor&Rolf"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7777",
+          "canonical_pid": "7777",
+          "name": "London for Men",
+          "name_fa": "باربری لندن مردانه",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "5263",
+          "canonical_pid": "5263",
+          "name": "Emporio Armani Stronger With You Tobacco",
+          "name_fa": "استرانگر ویت یو توباکو",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7769",
+          "canonical_pid": "7769",
+          "name": "Bvlgari Man In Black",
+          "name_fa": "عطر ادکلن بولگاری بولگاری من این بلک",
+          "brand": "Bvlgari"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "5562",
+          "canonical_pid": "5562",
+          "name": "Althaïr",
+          "name_fa": "د مارلی آلتایر",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5811",
+          "canonical_pid": "5811",
+          "name": "Le Male Elixir",
+          "name_fa": "له میل الکسیر",
+          "brand": "Jean Paul Gaultier"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7745",
+          "canonical_pid": "7745",
+          "name": "Bleu de Chanel",
+          "name_fa": "عطر ادکلن شنل بلو د شنل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7725",
+          "canonical_pid": "7725",
+          "name": "Aventus",
+          "name_fa": "عطر ادکلن کرید اونتوس مردانه",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7727",
+          "canonical_pid": "7727",
+          "name": "Silver Mountain Water",
+          "name_fa": "عطر ادکلن کرید سیلور مانتین واتر",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        }
+      ]
+    },
+    {
+      "pack_id": "M11",
+      "gender": "men",
+      "olfactory_group_fa": "وانیلی، شیرین و گرم",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "4406",
+          "canonical_pid": "4406",
+          "name": "Emporio Armani Stronger With You Intensely",
+          "name_fa": "استرانگر ویت یو اینتنسلی",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "5562",
+          "canonical_pid": "5562",
+          "name": "Althaïr",
+          "name_fa": "د مارلی آلتایر",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "5811",
+          "canonical_pid": "5811",
+          "name": "Le Male Elixir",
+          "name_fa": "له میل الکسیر",
+          "brand": "Jean Paul Gaultier"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "6225",
+          "canonical_pid": "6225",
+          "name": "Haltane",
+          "name_fa": "عطر ادکلن پارفومز د مارلی هالتان †",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "5263",
+          "canonical_pid": "5263",
+          "name": "Emporio Armani Stronger With You Tobacco",
+          "name_fa": "استرانگر ویت یو توباکو",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "4389",
+          "canonical_pid": "4389",
+          "name": "Angels' Share Paradis",
+          "name_fa": "انجلز شر پارادیس",
+          "brand": "By Kilian"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7712",
+          "canonical_pid": "7712",
+          "name": "Dior Homme Intense 2011",
+          "name_fa": "دیور هوم اینتنس",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7725",
+          "canonical_pid": "7725",
+          "name": "Aventus",
+          "name_fa": "کرید اونتوس",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7727",
+          "canonical_pid": "7727",
+          "name": "Silver Mountain Water",
+          "name_fa": "کرید سیلور مانتین واتر",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "6843",
+          "canonical_pid": "6843",
+          "name": "Imagination",
+          "name_fa": "عطر ادکلن لویی ویتون ایمجینیشن",
+          "brand": "Louis Vuitton"
+        }
+      ]
+    },
+    {
+      "pack_id": "W01",
+      "gender": "women",
+      "olfactory_group_fa": "مرکبات تازه و چوب سدر",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7739",
+          "canonical_pid": "7739",
+          "name": "Chance Eau Fraiche",
+          "name_fa": "چنس او فرش",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7692",
+          "canonical_pid": "7692",
+          "name": "Light Blue",
+          "name_fa": "لایت بلو",
+          "brand": "Dolce&Gabbana"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "6055",
+          "canonical_pid": "6055",
+          "name": "Ange Ou Demon Le Secret",
+          "name_fa": "Ange Ou Demon Le Secret",
+          "brand": "Givenchy"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "6944",
+          "canonical_pid": "6944",
+          "name": "Fleur Narcotique",
+          "name_fa": "عطر ادکلن ای ایکس نیهیلو فلور نارکوتیک",
+          "brand": "Ex Nihilo"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7494",
+          "canonical_pid": "7494",
+          "name": "La Tosca",
+          "name_fa": "عطر ادکلن کازاموراتی لاتوسکا زرجوف †",
+          "brand": "Casamorati 1888"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5247",
+          "canonical_pid": "5247",
+          "name": "Valaya",
+          "name_fa": "د مارلی والایا",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5392",
+          "canonical_pid": "5392",
+          "name": "Flora Gorgeous Gardenia",
+          "name_fa": "عطر ادکلن گوچی فلورا گورجس گاردنیا",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "6072",
+          "canonical_pid": "6072",
+          "name": "Libre Intense",
+          "name_fa": "عطر ادکلن ایو سن لورن لیبره اینتنس",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7476",
+          "canonical_pid": "7476",
+          "name": "Gucci Bloom",
+          "name_fa": "گوچی بلوم",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        }
+      ]
+    },
+    {
+      "pack_id": "W02",
+      "gender": "women",
+      "olfactory_group_fa": "گل‌های میوه‌ای با هلو و مگنولیا",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "6173",
+          "canonical_pid": "6173",
+          "name": "Marry Me",
+          "name_fa": "مری می",
+          "brand": "Lanvin"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7702",
+          "canonical_pid": "7702",
+          "name": "J'adore",
+          "name_fa": "عطر ادکلن دیور جادور",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "6014",
+          "canonical_pid": "6014",
+          "name": "L'Evidence",
+          "name_fa": "لویدنس",
+          "brand": "Yves Rocher"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "6944",
+          "canonical_pid": "6944",
+          "name": "Fleur Narcotique",
+          "name_fa": "عطر ادکلن ای ایکس نیهیلو فلور نارکوتیک",
+          "brand": "Ex Nihilo"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7704",
+          "canonical_pid": "7704",
+          "name": "Miss Dior Blooming Bouquet",
+          "name_fa": "عطر ادکلن دیور میس دیور بلومینگ بوکت",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5316",
+          "canonical_pid": "5316",
+          "name": "Flora Gorgeous Magnolia",
+          "name_fa": "Flora Gorgeous Magnolia",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7552",
+          "canonical_pid": "7552",
+          "name": "Kirkè",
+          "name_fa": "کیرکه",
+          "brand": "Tiziana Terenzi"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "6072",
+          "canonical_pid": "6072",
+          "name": "Libre Intense",
+          "name_fa": "عطر ادکلن ایو سن لورن لیبره اینتنس",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5250",
+          "canonical_pid": "5250",
+          "name": "Love Delight",
+          "name_fa": "Love Delight",
+          "brand": "Amouage"
+        }
+      ]
+    },
+    {
+      "pack_id": "W03",
+      "gender": "women",
+      "olfactory_group_fa": "گل‌های سفید و ترنج",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7706",
+          "canonical_pid": "7706",
+          "name": "Pure Poison",
+          "name_fa": "پیور پویزن",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "5247",
+          "canonical_pid": "5247",
+          "name": "Valaya",
+          "name_fa": "د مارلی والایا",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7485",
+          "canonical_pid": "7485",
+          "name": "Libre",
+          "name_fa": "عطر ادکلن لیبره ایو سن لورن",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "4464",
+          "canonical_pid": "4464",
+          "name": "My Way Nectar",
+          "name_fa": "عطر ادکلن جورجیو آرمانی مای وی نکتار",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5248",
+          "canonical_pid": "5248",
+          "name": "Utopia Vanilla Coco 21",
+          "name_fa": "کایالی اتوپیا وانیلا کوکو ۲۱",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5480",
+          "canonical_pid": "5480",
+          "name": "Flamenco",
+          "name_fa": "عطر ادکلن رامون مونگال فلامنکو",
+          "brand": "Ramon Monegal"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "4380",
+          "canonical_pid": "4380",
+          "name": "Black Opium Over Red",
+          "name_fa": "عطر ادکلن ایو سن لورن بلک اوپیوم اور رد",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "6788",
+          "canonical_pid": "6788",
+          "name": "Coconut Passion",
+          "name_fa": "Coconut Passion",
+          "brand": "Victoria's Secret"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5257",
+          "canonical_pid": "5257",
+          "name": "Very Sexy Night",
+          "name_fa": "عطر ادکلن ویکتوریا سکرت وری سکسی نایت",
+          "brand": "Victoria's Secret"
+        }
+      ]
+    },
+    {
+      "pack_id": "W04",
+      "gender": "women",
+      "olfactory_group_fa": "رز و گل صدتومانی با رایحهٔ میوه‌ای",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7704",
+          "canonical_pid": "7704",
+          "name": "Miss Dior Blooming Bouquet",
+          "name_fa": "عطر ادکلن دیور میس دیور بلومینگ بوکت",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7259",
+          "canonical_pid": "7259",
+          "name": "Attrape-Rêves",
+          "name_fa": "عطر ادکلن اتریپ ریوز لویی ویتون †",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7581",
+          "canonical_pid": "7581",
+          "name": "Delina",
+          "name_fa": "دلینا",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "6055",
+          "canonical_pid": "6055",
+          "name": "Ange Ou Demon Le Secret",
+          "name_fa": "Ange Ou Demon Le Secret",
+          "brand": "Givenchy"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6944",
+          "canonical_pid": "6944",
+          "name": "Fleur Narcotique",
+          "name_fa": "عطر ادکلن ای ایکس نیهیلو فلور نارکوتیک",
+          "brand": "Ex Nihilo"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7215",
+          "canonical_pid": "7215",
+          "name": "Elle",
+          "name_fa": "ال",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7485",
+          "canonical_pid": "7485",
+          "name": "Libre",
+          "name_fa": "عطر ادکلن لیبره ایو سن لورن",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "6085",
+          "canonical_pid": "6085",
+          "name": "Vanilla",
+          "name_fa": "عطر ادکلن وانیلا سکس تام فورد",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "4185",
+          "canonical_pid": "4185",
+          "name": "Yum Boujee Marshmallow | 81",
+          "name_fa": "عطر ادکلن کایالی یام بوجی مارشمالو",
+          "brand": "Kayali Fragrances"
+        }
+      ]
+    },
+    {
+      "pack_id": "W05",
+      "gender": "women",
+      "olfactory_group_fa": "میوه‌ایِ شیرین با بافت پودری",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7555",
+          "canonical_pid": "7555",
+          "name": "Accento",
+          "name_fa": "اکسنتو",
+          "brand": "Sospiro Perfumes"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7740",
+          "canonical_pid": "7740",
+          "name": "Chance Eau de Toilette",
+          "name_fa": "چنس ادو تویلت",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7681",
+          "canonical_pid": "7681",
+          "name": "Sì Passione",
+          "name_fa": "سی پشن",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7276",
+          "canonical_pid": "7276",
+          "name": "Chance Eau Tendre",
+          "name_fa": "عطر ادکلن شنل چنس او تندر",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "5840",
+          "canonical_pid": "5840",
+          "name": "Burberry Her",
+          "name_fa": "عطر ادکلن باربری باربری هر",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7115",
+          "canonical_pid": "7115",
+          "name": "Erba Pura",
+          "name_fa": "اربا پورا زرجوف",
+          "brand": "Xerjoff"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "6944",
+          "canonical_pid": "6944",
+          "name": "Fleur Narcotique",
+          "name_fa": "عطر ادکلن ای ایکس نیهیلو فلور نارکوتیک",
+          "brand": "Ex Nihilo"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5490",
+          "canonical_pid": "5490",
+          "name": "Bombshell Isle",
+          "name_fa": "بامب شل آیل",
+          "brand": "Victoria's Secret"
+        }
+      ]
+    },
+    {
+      "pack_id": "W06",
+      "gender": "women",
+      "olfactory_group_fa": "توت‌های شیرین با زمینهٔ چوبی",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "5840",
+          "canonical_pid": "5840",
+          "name": "Burberry Her",
+          "name_fa": "عطر ادکلن باربری باربری هر",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7648",
+          "canonical_pid": "7648",
+          "name": "Amethyst",
+          "name_fa": "آمتیست",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7478",
+          "canonical_pid": "7478",
+          "name": "Mon Paris",
+          "name_fa": "عطر ادکلن ایو سن لورن مون پاریس",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7681",
+          "canonical_pid": "7681",
+          "name": "Sì Passione",
+          "name_fa": "سی پشن",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7643",
+          "canonical_pid": "7643",
+          "name": "Trésor Midnight Rose",
+          "name_fa": "لانکوم ترزور میدنایت رز",
+          "brand": "Lancôme"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7552",
+          "canonical_pid": "7552",
+          "name": "Kirkè",
+          "name_fa": "کیرکه",
+          "brand": "Tiziana Terenzi"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7485",
+          "canonical_pid": "7485",
+          "name": "Libre",
+          "name_fa": "عطر ادکلن لیبره ایو سن لورن",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7215",
+          "canonical_pid": "7215",
+          "name": "Elle",
+          "name_fa": "ال",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        }
+      ]
+    },
+    {
+      "pack_id": "W07",
+      "gender": "women",
+      "olfactory_group_fa": "ارکیدهٔ شیرین و پودری",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7599",
+          "canonical_pid": "7599",
+          "name": "Premier Jour",
+          "name_fa": "پرمیر ژور",
+          "brand": "Nina Ricci"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "6173",
+          "canonical_pid": "6173",
+          "name": "Marry Me",
+          "name_fa": "مری می",
+          "brand": "Lanvin"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7519",
+          "canonical_pid": "7519",
+          "name": "Flowerbomb",
+          "name_fa": "فلاوربمب",
+          "brand": "Viktor&Rolf"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "4403",
+          "canonical_pid": "4403",
+          "name": "Flora Gorgeous Orchid",
+          "name_fa": "گوچی فلورا گورجس ارکید",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6409",
+          "canonical_pid": "6409",
+          "name": "Very Sexy",
+          "name_fa": "عطر ادکلن ویکتوریا سکرت وری سکسی",
+          "brand": "Victoria's Secret"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "6944",
+          "canonical_pid": "6944",
+          "name": "Fleur Narcotique",
+          "name_fa": "عطر ادکلن ای ایکس نیهیلو فلور نارکوتیک",
+          "brand": "Ex Nihilo"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5261",
+          "canonical_pid": "5261",
+          "name": "Eilish",
+          "name_fa": "بیلی آیلیش",
+          "brand": "Billie Eilish"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5247",
+          "canonical_pid": "5247",
+          "name": "Valaya",
+          "name_fa": "د مارلی والایا",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5496",
+          "canonical_pid": "5496",
+          "name": "Symphony",
+          "name_fa": "سمفونی",
+          "brand": "Louis Vuitton"
+        }
+      ]
+    },
+    {
+      "pack_id": "W08",
+      "gender": "women",
+      "olfactory_group_fa": "مُشک پودری و گل‌های سفید",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7610",
+          "canonical_pid": "7608",
+          "name": "Narciso Rodriguez For Her",
+          "name_fa": "نارسیسو رودریگز فور هر",
+          "brand": "Narciso Rodriguez"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7519",
+          "canonical_pid": "7519",
+          "name": "Flowerbomb",
+          "name_fa": "فلاوربمب",
+          "brand": "Viktor&Rolf"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7638",
+          "canonical_pid": "7638",
+          "name": "Idôle",
+          "name_fa": "ایدول",
+          "brand": "Lancôme"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7607",
+          "canonical_pid": "7607",
+          "name": "Narciso Poudree",
+          "name_fa": "عطر ادکلن نارسیسو رودریگز نارسیسو پودر",
+          "brand": "Narciso Rodriguez"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6102",
+          "canonical_pid": "6102",
+          "name": "Good Girl Gone Bad",
+          "name_fa": "عطر ادکلن بای کیلیان گود گرل گان بد †",
+          "brand": "By Kilian"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5392",
+          "canonical_pid": "5392",
+          "name": "Flora Gorgeous Gardenia",
+          "name_fa": "عطر ادکلن گوچی فلورا گورجس گاردنیا",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "6409",
+          "canonical_pid": "6409",
+          "name": "Very Sexy",
+          "name_fa": "عطر ادکلن ویکتوریا سکرت وری سکسی",
+          "brand": "Victoria's Secret"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5490",
+          "canonical_pid": "5490",
+          "name": "Bombshell Isle",
+          "name_fa": "بامب شل آیل",
+          "brand": "Victoria's Secret"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        }
+      ]
+    },
+    {
+      "pack_id": "W09",
+      "gender": "women",
+      "olfactory_group_fa": "گل مریم و یاس با رایحهٔ میوه‌ای",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "4464",
+          "canonical_pid": "4464",
+          "name": "My Way Nectar",
+          "name_fa": "عطر ادکلن جورجیو آرمانی مای وی نکتار",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "6166",
+          "canonical_pid": "6166",
+          "name": "Supreme Bouquet",
+          "name_fa": "سوپریم بوکت",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7476",
+          "canonical_pid": "7476",
+          "name": "Gucci Bloom",
+          "name_fa": "گوچی بلوم",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7702",
+          "canonical_pid": "7702",
+          "name": "J'adore",
+          "name_fa": "عطر ادکلن دیور جادور",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6102",
+          "canonical_pid": "6102",
+          "name": "Good Girl Gone Bad",
+          "name_fa": "عطر ادکلن بای کیلیان گود گرل گان بد †",
+          "brand": "By Kilian"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7282",
+          "canonical_pid": "7282",
+          "name": "Scandal",
+          "name_fa": "اسکندال",
+          "brand": "Jean Paul Gaultier"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5993",
+          "canonical_pid": "5993",
+          "name": "Rolling in Love",
+          "name_fa": "عطر ادکلن بای کیلیان رولینگ این لاو",
+          "brand": "By Kilian"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        }
+      ]
+    },
+    {
+      "pack_id": "W10",
+      "gender": "women",
+      "olfactory_group_fa": "رز و پچولی با مرکبات",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7709",
+          "canonical_pid": "7709",
+          "name": "Midnight Poison",
+          "name_fa": "میدنایت پویزن",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7736",
+          "canonical_pid": "7736",
+          "name": "Coco Mademoiselle",
+          "name_fa": "عطر ادکلن شنل کوکو مادمازل",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "6173",
+          "canonical_pid": "6173",
+          "name": "Marry Me",
+          "name_fa": "مری می",
+          "brand": "Lanvin"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "6014",
+          "canonical_pid": "6014",
+          "name": "L'Evidence",
+          "name_fa": "لویدنس",
+          "brand": "Yves Rocher"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6128",
+          "canonical_pid": "6128",
+          "name": "Reckless Pour Femme Essence De Parfum",
+          "name_fa": "عطر ادکلن روژاداو رکلس اسنس د پارفوم زنانه †",
+          "brand": "Roja Dove"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7259",
+          "canonical_pid": "7259",
+          "name": "Attrape-Rêves",
+          "name_fa": "عطر ادکلن اتریپ ریوز لویی ویتون †",
+          "brand": "Louis Vuitton"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5247",
+          "canonical_pid": "5247",
+          "name": "Valaya",
+          "name_fa": "د مارلی والایا",
+          "brand": "Parfums de Marly"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "6809",
+          "canonical_pid": "6809",
+          "name": "Bombshell Seduction Eau de Parfum",
+          "name_fa": "بامب شل سداکشن ادو پرفیوم",
+          "brand": "Victoria's Secret"
+        }
+      ]
+    },
+    {
+      "pack_id": "W11",
+      "gender": "women",
+      "olfactory_group_fa": "شکوفهٔ پرتقال، یاس و وانیل",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7485",
+          "canonical_pid": "7485",
+          "name": "Libre",
+          "name_fa": "عطر ادکلن لیبره ایو سن لورن",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7488",
+          "canonical_pid": "7488",
+          "name": "Gran Ballo",
+          "name_fa": "عطر ادکلن کازاموراتی زرجف گرن بالو",
+          "brand": "Casamorati 1888"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "5402",
+          "canonical_pid": "5402",
+          "name": "Prada Paradoxe",
+          "name_fa": "پرادا پارادوکس",
+          "brand": "Prada"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "5248",
+          "canonical_pid": "5248",
+          "name": "Utopia Vanilla Coco 21",
+          "name_fa": "کایالی اتوپیا وانیلا کوکو ۲۱",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7020",
+          "canonical_pid": "7020",
+          "name": "My Way",
+          "name_fa": "عطر ادکلن جورجیو آرمانی مای وی",
+          "brand": "Giorgio Armani"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5392",
+          "canonical_pid": "5392",
+          "name": "Flora Gorgeous Gardenia",
+          "name_fa": "عطر ادکلن گوچی فلورا گورجس گاردنیا",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "5261",
+          "canonical_pid": "5261",
+          "name": "Eilish",
+          "name_fa": "بیلی آیلیش",
+          "brand": "Billie Eilish"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5804",
+          "canonical_pid": "5804",
+          "name": "Goddess",
+          "name_fa": "عطر ادکلن باربری گادس",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "6190",
+          "canonical_pid": "6190",
+          "name": "Cherry Smoke",
+          "name_fa": "چری اسموک",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        }
+      ]
+    },
+    {
+      "pack_id": "W12",
+      "gender": "women",
+      "olfactory_group_fa": "میوه‌های شیرین، مرکبات و وانیل",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "6185",
+          "canonical_pid": "6185",
+          "name": "Divine Blossom",
+          "name_fa": "عطر ادکلن اچ اف سی دیواین بلاسم",
+          "brand": "Haute Fragrance Company HFC"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7556",
+          "canonical_pid": "7556",
+          "name": "Erba Pura",
+          "name_fa": "اربـا پورا سوسپیرو",
+          "brand": "Sospiro Perfumes"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7546",
+          "canonical_pid": "7546",
+          "name": "Trussardi Donna (2011)",
+          "name_fa": "تروساردی دونا ۲۰۱۱",
+          "brand": "Trussardi"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7276",
+          "canonical_pid": "7276",
+          "name": "Chance Eau Tendre",
+          "name_fa": "عطر ادکلن شنل چنس او تندر",
+          "brand": "Chanel"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "5402",
+          "canonical_pid": "5402",
+          "name": "Prada Paradoxe",
+          "name_fa": "پرادا پارادوکس",
+          "brand": "Prada"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5249",
+          "canonical_pid": "5249",
+          "name": "La Belle",
+          "name_fa": "عطر ادکلن ژان پل گوتیه لا بل",
+          "brand": "Jean Paul Gaultier"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "6944",
+          "canonical_pid": "6944",
+          "name": "Fleur Narcotique",
+          "name_fa": "عطر ادکلن ای ایکس نیهیلو فلور نارکوتیک",
+          "brand": "Ex Nihilo"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "6409",
+          "canonical_pid": "6409",
+          "name": "Very Sexy",
+          "name_fa": "عطر ادکلن ویکتوریا سکرت وری سکسی",
+          "brand": "Victoria's Secret"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        }
+      ]
+    },
+    {
+      "pack_id": "W13",
+      "gender": "women",
+      "olfactory_group_fa": "کهربا، چوب و زعفران",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "5093",
+          "canonical_pid": "5093",
+          "name": "Vanilla | 28",
+          "name_fa": "عطر ادکلن کایالی وانیلا 28",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7634",
+          "canonical_pid": "7634",
+          "name": "Baccarat Rouge 540",
+          "name_fa": "باکارات رژ ۵۴۰",
+          "brand": "Maison Francis Kurkdjian"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "5297",
+          "canonical_pid": "5297",
+          "name": "Queen of Silk",
+          "name_fa": "کوئین آو سیلک",
+          "brand": "Creed"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "5817",
+          "canonical_pid": "5817",
+          "name": "Guidance",
+          "name_fa": "عطر ادکلن آمواج گایدنس",
+          "brand": "Amouage"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "4365",
+          "canonical_pid": "4365",
+          "name": "Guidance 46",
+          "name_fa": "عطر ادکلن آمواج گایدنس ۴۶",
+          "brand": "Amouage"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7752",
+          "canonical_pid": "7752",
+          "name": "Good Girl",
+          "name_fa": "عطر ادکلن کارولینا هررا گود گرل",
+          "brand": "Carolina Herrera"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "6072",
+          "canonical_pid": "6072",
+          "name": "Libre Intense",
+          "name_fa": "عطر ادکلن ایو سن لورن لیبره اینتنس",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "6409",
+          "canonical_pid": "6409",
+          "name": "Very Sexy",
+          "name_fa": "عطر ادکلن ویکتوریا سکرت وری سکسی",
+          "brand": "Victoria's Secret"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5496",
+          "canonical_pid": "5496",
+          "name": "Symphony",
+          "name_fa": "سمفونی",
+          "brand": "Louis Vuitton"
+        }
+      ]
+    },
+    {
+      "pack_id": "W14",
+      "gender": "women",
+      "olfactory_group_fa": "وانیل و چوب صندل با حس پودری",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "6172",
+          "canonical_pid": "6172",
+          "name": "Satine",
+          "name_fa": "ساتین",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "5261",
+          "canonical_pid": "5261",
+          "name": "Eilish",
+          "name_fa": "بیلی آیلیش",
+          "brand": "Billie Eilish"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "5248",
+          "canonical_pid": "5248",
+          "name": "Utopia Vanilla Coco 21",
+          "name_fa": "کایالی اتوپیا وانیلا کوکو ۲۱",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "7659",
+          "canonical_pid": "7659",
+          "name": "Mon Guerlain",
+          "name_fa": "مون گرلن",
+          "brand": "Guerlain"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6085",
+          "canonical_pid": "6085",
+          "name": "Vanilla",
+          "name_fa": "عطر ادکلن وانیلا سکس تام فورد",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "6072",
+          "canonical_pid": "6072",
+          "name": "Libre Intense",
+          "name_fa": "عطر ادکلن ایو سن لورن لیبره اینتنس",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "4185",
+          "canonical_pid": "4185",
+          "name": "Yum Boujee Marshmallow | 81",
+          "name_fa": "عطر ادکلن کایالی یام بوجی مارشمالو",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7248",
+          "canonical_pid": "7248",
+          "name": "Honour Woman",
+          "name_fa": "عطر ادکلن آمواج هانر زنانه",
+          "brand": "Amouage"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "7637",
+          "canonical_pid": "7637",
+          "name": "Eclat d’Arpège",
+          "name_fa": "اکلت لانوین",
+          "brand": "Lanvin"
+        }
+      ]
+    },
+    {
+      "pack_id": "W15",
+      "gender": "women",
+      "olfactory_group_fa": "وانیل و پرالین با میوه‌های شیرین",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7640",
+          "canonical_pid": "7640",
+          "name": "La Vie Est Belle",
+          "name_fa": "لا ویه است بل",
+          "brand": "Lancôme"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "5829",
+          "canonical_pid": "5829",
+          "name": "La Nuit Trésor",
+          "name_fa": "لا نویت ترزور",
+          "brand": "Lancôme"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "5319",
+          "canonical_pid": "5319",
+          "name": "Cloud Pink",
+          "name_fa": "Cloud Pink",
+          "brand": "Ariana Grande"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "4185",
+          "canonical_pid": "4185",
+          "name": "Yum Boujee Marshmallow | 81",
+          "name_fa": "عطر ادکلن کایالی یام بوجی مارشمالو",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7291",
+          "canonical_pid": "7291",
+          "name": "Angels' Share",
+          "name_fa": "بای کیلیان آنجلز شیر",
+          "brand": "By Kilian"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5261",
+          "canonical_pid": "5261",
+          "name": "Eilish",
+          "name_fa": "بیلی آیلیش",
+          "brand": "Billie Eilish"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7545",
+          "canonical_pid": "7545",
+          "name": "Bombshell",
+          "name_fa": "ویکتوریا سکرت بامبشل",
+          "brand": "Victoria's Secret"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5248",
+          "canonical_pid": "5248",
+          "name": "Utopia Vanilla Coco 21",
+          "name_fa": "کایالی اتوپیا وانیلا کوکو ۲۱",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7494",
+          "canonical_pid": "7494",
+          "name": "La Tosca",
+          "name_fa": "عطر ادکلن کازاموراتی لاتوسکا زرجوف †",
+          "brand": "Casamorati 1888"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "6173",
+          "canonical_pid": "6173",
+          "name": "Marry Me",
+          "name_fa": "مری می",
+          "brand": "Lanvin"
+        }
+      ]
+    },
+    {
+      "pack_id": "W16",
+      "gender": "women",
+      "olfactory_group_fa": "گل‌های سفید با شیرینی کارامل",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7488",
+          "canonical_pid": "7488",
+          "name": "Gran Ballo",
+          "name_fa": "عطر ادکلن کازاموراتی زرجف گرن بالو",
+          "brand": "Casamorati 1888"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "5248",
+          "canonical_pid": "5248",
+          "name": "Utopia Vanilla Coco 21",
+          "name_fa": "کایالی اتوپیا وانیلا کوکو ۲۱",
+          "brand": "Kayali Fragrances"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "6166",
+          "canonical_pid": "6166",
+          "name": "Supreme Bouquet",
+          "name_fa": "سوپریم بوکت",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "5392",
+          "canonical_pid": "5392",
+          "name": "Flora Gorgeous Gardenia",
+          "name_fa": "عطر ادکلن گوچی فلورا گورجس گاردنیا",
+          "brand": "Gucci"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "7520",
+          "canonical_pid": "7520",
+          "name": "Bonbon",
+          "name_fa": "ویکتور اند رولف بون بون",
+          "brand": "Viktor&Rolf"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "7493",
+          "canonical_pid": "7493",
+          "name": "Lira",
+          "name_fa": "کازاموراتی لیرا",
+          "brand": "Casamorati 1888"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "6085",
+          "canonical_pid": "6085",
+          "name": "Vanilla",
+          "name_fa": "عطر ادکلن وانیلا سکس تام فورد",
+          "brand": "Tom Ford"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "5840",
+          "canonical_pid": "5840",
+          "name": "Burberry Her",
+          "name_fa": "عطر ادکلن باربری باربری هر",
+          "brand": "Burberry"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "7509",
+          "canonical_pid": "7509",
+          "name": "Bright Crystal",
+          "name_fa": "عطر ادکلن ورساچه برایت کریستال",
+          "brand": "Versace"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        }
+      ]
+    },
+    {
+      "pack_id": "W17",
+      "gender": "women",
+      "olfactory_group_fa": "وانیل پودری و بادام تلخ",
+      "slots": [
+        {
+          "slot_id": "core1",
+          "band": "core",
+          "pid": "7752",
+          "canonical_pid": "7752",
+          "name": "Good Girl",
+          "name_fa": "عطر ادکلن کارولینا هررا گود گرل",
+          "brand": "Carolina Herrera"
+        },
+        {
+          "slot_id": "core2",
+          "band": "core",
+          "pid": "7705",
+          "canonical_pid": "7705",
+          "name": "Poison Girl",
+          "name_fa": "پویزن گرل",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "core3",
+          "band": "core",
+          "pid": "7707",
+          "canonical_pid": "7707",
+          "name": "Hypnotic Poison",
+          "name_fa": "عطر ادکلن دیور هیپنوتیک پویزن",
+          "brand": "Dior"
+        },
+        {
+          "slot_id": "core4",
+          "band": "core",
+          "pid": "5261",
+          "canonical_pid": "5261",
+          "name": "Eilish",
+          "name_fa": "بیلی آیلیش",
+          "brand": "Billie Eilish"
+        },
+        {
+          "slot_id": "near1",
+          "band": "near",
+          "pid": "6172",
+          "canonical_pid": "6172",
+          "name": "Satine",
+          "name_fa": "ساتین",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "near2",
+          "band": "near",
+          "pid": "5993",
+          "canonical_pid": "5993",
+          "name": "Rolling in Love",
+          "name_fa": "عطر ادکلن بای کیلیان رولینگ این لاو",
+          "brand": "By Kilian"
+        },
+        {
+          "slot_id": "medium1",
+          "band": "medium",
+          "pid": "7485",
+          "canonical_pid": "7485",
+          "name": "Libre",
+          "name_fa": "عطر ادکلن لیبره ایو سن لورن",
+          "brand": "Yves Saint Laurent"
+        },
+        {
+          "slot_id": "medium2",
+          "band": "medium",
+          "pid": "7646",
+          "canonical_pid": "7646",
+          "name": "L'Amour",
+          "name_fa": "عطر ادکلن لالیک لامور",
+          "brand": "Lalique"
+        },
+        {
+          "slot_id": "far1",
+          "band": "far",
+          "pid": "5819",
+          "canonical_pid": "5819",
+          "name": "Molecule 01 + Black Tea",
+          "name_fa": "مولکول ۰۱ + چای سیاه",
+          "brand": "Escentric Molecules"
+        },
+        {
+          "slot_id": "far2",
+          "band": "far",
+          "pid": "5496",
+          "canonical_pid": "5496",
+          "name": "Symphony",
+          "name_fa": "سمفونی",
+          "brand": "Louis Vuitton"
+        }
+      ]
+    }
+  ]
+}

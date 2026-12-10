@@ -11,6 +11,8 @@ from pymongo import AsyncMongoClient
 from app.config import APP_NAME, MONGODB_DB_NAME, MONGODB_TIMEOUT_MS, MONGODB_URI, TESTER_SELECTION_RATE_LIMIT_PER_MINUTE
 from app.selection_config import TESTER_SELECTION_COUNT
 from app.catalog import CatalogCache, router as catalog_router
+from app.services.matcher.pack_catalog import PackCatalog
+from app.services.matcher.pack_preview import router as pack_preview_router
 from app.selections import router as selection_router
 from app.googlesheetapi.routes import router as googlesheet_router
 from app.googlesheetapi.repository import close_mongo_clients
@@ -30,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.mongo_client = client
         app.state.db = client[MONGODB_DB_NAME]
         app.state.catalog = CatalogCache(app.state.db)
+        app.state.pack_catalog = PackCatalog(app.state.db)
         try:
             app.state.selection_settings = WorkerSettings.from_environment()
         except WorkerConfigurationError:
@@ -42,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.mongo_client = None
         app.state.db = None
         app.state.catalog = None
+        app.state.pack_catalog = None
         app.state.selection_settings = None
 
 
@@ -49,6 +53,7 @@ app = FastAPI(title=APP_NAME, lifespan=lifespan)
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.add_middleware(SelectionSecurity, requests_per_minute=TESTER_SELECTION_RATE_LIMIT_PER_MINUTE)
 app.include_router(catalog_router)
+app.include_router(pack_preview_router)
 app.include_router(selection_router)
 app.include_router(googlesheet_router)
 install_access_log_redaction()

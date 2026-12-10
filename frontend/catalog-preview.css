@@ -725,3 +725,12 @@
     border-top: 1px solid var(--line);
   }
 }
+
+/* Matched pack is a separate, read-only result; preserve the catalog prototype. */
+.catalog-preview .pack-match-result{width:min(100%,620px);margin:0 auto;text-align:right}
+.catalog-preview .pack-match-result h3{font-size:18px;margin:12px 0;color:var(--navy)}
+.catalog-preview .pack-match-note{font-size:13px;line-height:1.8;color:var(--muted);margin:10px 0}
+.catalog-preview .pack-match-list{list-style:none;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.catalog-preview .pack-match-list li{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;overflow-wrap:anywhere}
+.catalog-preview .pack-match-error{color:#a22;font-size:13px;line-height:1.8}
+@media(max-width:480px){.catalog-preview .pack-match-list{grid-template-columns:1fr}}
