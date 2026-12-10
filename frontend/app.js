@@ -312,6 +312,9 @@ function toggleProduct(id) {
     const button = $(`[data-toggle="${CSS.escape(id)}"]`);
     button?.focus({preventScroll:true});
   }
+  if (i < 0 && selectedHas(id)) {
+    $('#productGrid').dispatchEvent(new CustomEvent('tester:product-added', {detail: id}));
+  }
 }
 
 function accordsTemplate(accords) {

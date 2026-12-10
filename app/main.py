@@ -72,6 +72,14 @@ async def frontend():
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
+@app.get("/catalog-v2", include_in_schema=False)
+async def catalog_preview():
+    from app.catalog_preview import render_preview
+    from app.selection_security import PRIVATE_HEADERS
+
+    return HTMLResponse(render_preview(TESTER_SELECTION_COUNT), headers=PRIVATE_HEADERS)
+
+
 app.add_api_route("/frontend/index.html", frontend, methods=["GET"], include_in_schema=False)
 app.mount("/frontend", StaticFiles(directory=FRONTEND), name="frontend")
 app.add_api_route("/{token:selection_token}", frontend, methods=["GET"], include_in_schema=False)

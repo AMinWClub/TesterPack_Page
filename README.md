@@ -829,3 +829,9 @@ Daily sales reports are served by this application at `POST /googlesheetapi/` wi
 ## Tester questionnaire (Phase 1)
 
 See [QUESTIONNAIRE.md](QUESTIONNAIRE.md) for the explicit import command, balanced allocation service, reporting and tests. See [QUESTIONNAIRE_FLOW.md](QUESTIONNAIRE_FLOW.md) for the staged backend, first-open tracking, per-answer saves, split selection and final submission. The existing manual flow remains the production default until the UI and real matcher are ready.
+
+### Catalog UI v04 (isolated preview)
+
+Open `/catalog-v2` after starting the application to try the new pack animation,
+random six-question form, and real read-only catalog. The current root page and
+customer token flow remain unchanged. See [CATALOG_PREVIEW_V04.md](CATALOG_PREVIEW_V04.md).
