@@ -15,14 +15,15 @@ python -m app.services.questionnaire stats
 python -m app.services.questionnaire stats --days 2
 ```
 
-The default source is `data/sorrad_selected_questions.json` (all 39 original
-questions; original option keys, text, ordering and presentation metadata retained).
-`import` validates the whole bank before database writes, creates the unique
-allocation index, then publishes a single complete immutable bank document.
-Repeating the import with identical content is safe. A different bank cannot
-replace the same version. Use `import --version 2 --file path/to/new_bank.json`
-for changed definitions. Importing version 2 does NOT automatically activate it;
-the caller must explicitly select that version for new orders. Default is version 1.
+The default source is now `data/sorrad_selected_questions_v2.json` (39 questions,
+three gender options). `import` validates the whole bank before database writes,
+creates the unique allocation index, then publishes a complete immutable bank.
+Repeating the import with identical content is safe. Version 2 is reserved for
+this exact bank and its anchored policy. Version 1 remains available via
+`import --version 1` and its original bundled file. Never overwrite an existing
+version. See [QUESTIONNAIRE_MAPPING.md](QUESTIONNAIRE_MAPPING.md) for rollout,
+profile extraction, and version-2 allocation. New active v2-flow contexts use
+bank version 2 by default; existing assignments keep their bank version.
 
 ## Collections
 
@@ -82,13 +83,13 @@ concurrent collisions. No replica-set transaction is required. The usual operati
 assumptions apply: the collections are not manually modified/deleted and the unique
 index remains in place. Database errors are surfaced, not converted to random forms.
 
-## Balanced rotation
+## Balanced rotation (bank version 1 only)
 
 Question 131 (`personal_info`, `fragrance_gender`) is always first. Each 7-form
 block includes each of the other seven sections exactly five times. The excluded
 pair rotates with distances 1, 2, then 3 over successive blocks; each 21-form cycle
 covers all 21 possible five-section combinations. Within each section, rotate by
-its own number of prior appearances. For any prefix of allocations in a version,
+its own number of prior appearances. For any prefix of allocations in bank version 1,
 section counts differ by at most two; question counts within the same section differ
 by at most one. The schedule is computed in constant time relative to order volume.
 Question counts across different sections are intentionally NOT equal because the

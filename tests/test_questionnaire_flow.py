@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock, patch
 
 from app import selection_config, selections as service
 from app.services.questionnaire import flow
-from app.services.questionnaire.bank import Schedule, read_bank
+from app.services.questionnaire.bank import LEGACY_BANK, Schedule, read_bank
+from app.services.questionnaire.anchors import AnchorSchedule
 from app.workers import tester_sms as worker
 from tests import test_selections as fixtures
 
@@ -18,13 +19,13 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
     selection = fixtures.SelectionTests.selection
     freeze_window = fixtures.SelectionTests.freeze_window
 
-    def enable_v2(self, total=6):
+    def enable_v2(self, total=6, bank_version=1):
         customer, matcher = flow.split_capacity(total)
         self.selection.update(flow_version=2, flow_stage='not_started', flow_revision=0,
                               required_count=total, customer_count=customer, matcher_count=matcher)
-        schedule = Schedule(read_bank())
+        schedule = AnchorSchedule(read_bank()) if bank_version == 2 else Schedule(read_bank(LEGACY_BANK))
         ids = schedule.question_ids(1)
-        form = {'questionnaire_version': 1, 'question_ids': ids, 'questions': [schedule.by_id[q] for q in ids]}
+        form = {'questionnaire_version': bank_version, 'question_ids': ids, 'questions': [schedule.by_id[q] for q in ids]}
         for method in ('get_or_assign', 'get_assignment'):
             p = patch.object(flow, method, new_callable=AsyncMock, return_value=form)
             setattr(self, method, p.start())
@@ -165,3 +166,17 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('questions', result)
         self.assertEqual(self.selection['questionnaire']['answers']['131']['value'], 'feminine')
         self.assertNotIn('recommended_products', self.stored_order)
+
+    async def test_anchored_profile_internal_and_preserved(self):
+        form = self.enable_v2(bank_version=2)
+        self.assertEqual((await self.call())[0], 200)
+        result = await self.complete_form(form)
+        self.assertNotIn('profile', result['matcher'])
+        stored = copy.deepcopy(self.selection['matcher']['profile'])
+        self.assertEqual(stored['filters']['allowed_pack_genders'], ['men'])
+        data = await flow.matcher_input(self.db, self.config, self.token, self.selection['flow_revision'])
+        self.assertEqual(data['profile'], stored)
+        await flow.store_matcher_result(self.db, self.config, self.token, data['flow_revision'],
+            answer_revision=data['answer_revision'], version='test-only', pids=['1','2','3'])
+        self.assertEqual(self.selection['matcher']['profile'], stored)
+        self.assertNotIn('profile', (await self.call())[1]['selection']['matcher'])

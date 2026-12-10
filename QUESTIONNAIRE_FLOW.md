@@ -110,13 +110,15 @@ from app.services.questionnaire.flow import matcher_input, store_matcher_result
 
 # Trusted server code, with a valid token and latest context revision.
 inputs = await matcher_input(db, settings, token, revision)
-# TODO: implement the real matcher with inputs["answers"], inputs["questions"],
-# inputs["required_count"], etc. Do NOT use placeholder results in production.
+# TODO: implement the real matcher with inputs["profile"], inputs["required_count"],
+# etc. Version-1 bank assignments have profile=None and require explicit handling.
+# Do NOT use placeholder results in production.
 # Once the matcher has produced a real result:
 # await store_matcher_result(db, settings, token, inputs["flow_revision"],
 #     answer_revision=inputs["answer_revision"], version="real-model-version", pids=chosen_pids)
 ```
 
+See [QUESTIONNAIRE_MAPPING.md](QUESTIONNAIRE_MAPPING.md) for the profile contract.
 The internal result writer checks the exact count, uniqueness, answer revision,
 stage and effective deadline. One result is committed; concurrent or stale
 results cannot overwrite it. Both halves are currently validated against the

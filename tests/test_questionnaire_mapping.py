@@ -1,0 +1,107 @@
+import copy
+import unittest
+from collections import Counter
+
+from app.services.questionnaire.bank import LEGACY_BANK, QuestionnaireError, fingerprint, read_bank
+from app.services.questionnaire.anchors import AnchorSchedule, schedule_for
+from app.services.questionnaire.mapping import build_profile, load_mapping, validate_mapping
+from app.catalog_preview import random_questions
+
+
+class MappingTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = read_bank()
+        self.mapping = load_mapping()
+        self.schedule = AnchorSchedule(self.rows)
+
+    def test_bank_and_mapping_version(self):
+        self.assertEqual(len(self.rows), 39)
+        self.assertEqual([o['value'] for o in self.rows[0]['options']], ['masculine', 'feminine', 'all'])
+        self.assertEqual(len(read_bank(LEGACY_BANK)[0]['options']), 5)
+        self.assertEqual(fingerprint(self.rows), self.mapping['source_sha256'])
+        self.assertEqual(fingerprint(read_bank(LEGACY_BANK)), self.mapping['original_source_sha256'])
+        self.assertEqual(schedule_for(read_bank(LEGACY_BANK), 1).question_ids(1), [131, 412, 512, 611, 712, 811])
+        with self.assertRaises(QuestionnaireError):
+            schedule_for(read_bank(LEGACY_BANK), 2)
+
+    def test_validation_rejects_drift(self):
+        for key, value in [('source_sha256', 'bad'), ('mapping_version', 'bad')]:
+            with self.assertRaises(QuestionnaireError):
+                validate_mapping({**self.mapping, key: value}, self.rows)
+        changed = copy.deepcopy(self.mapping)
+        changed['questions'][1]['options'][0]['signals'][0]['weight'] = 2
+        with self.assertRaises(QuestionnaireError):
+            validate_mapping(changed, self.rows)
+        changed = copy.deepcopy(self.mapping)
+        changed['questions'][0]['options'][0]['label'] = 'wrong'
+        with self.assertRaises(QuestionnaireError):
+            validate_mapping(changed, self.rows)
+        self.mapping['questions'].clear()
+        self.assertEqual(len(load_mapping()['questions']), 39)
+
+    def test_balanced_anchors_and_free_slots(self):
+        s = self.schedule
+        counts = Counter(); a1_counts = Counter(); a2_counts = Counter(); free_counts = Counter()
+        for i in range(10000):
+            ids = s.question_ids(i + 1)
+            self.assertEqual(ids[0], 131)
+            self.assertEqual(len({s.by_id[q]['section'] for q in ids}), 6)
+            section, free, _ = s.slots[i % 30]
+            a1 = next(q for q in ids if q in s.anchor1)
+            a2 = next(q for q in ids if s.by_id[q]['section'] == section)
+            self.assertIn(a2, s.anchor2[section])
+            a1_counts[a1] += 1; a2_counts[a2] += 1; counts[section] += 1
+            for q in ids:
+                if s.by_id[q]['section'] in free:
+                    free_counts[q] += 1
+            for group, c in [(s.anchor1, a1_counts), *[(g, a2_counts) for g in s.anchor2.values()], *[(g, free_counts) for g in s.groups.values()]]:
+                self.assertLessEqual(max(c[q] for q in group) - min(c[q] for q in group), 1)
+        self.assertLessEqual(max(counts.values()) - min(counts.values()), 1)
+        self.assertEqual(len({(section, free) for section, free, _ in s.slots}), 30)
+        self.assertEqual(s.question_ids(10**12), AnchorSchedule(self.rows).question_ids(10**12))
+
+    def test_preview_anchors_and_no_mapping_leak(self):
+        for _ in range(500):
+            qs = random_questions()
+            ids = [q['question_id'] for q in qs]
+            self.assertEqual(ids[0], 131)
+            self.assertEqual(len({q['section'] for q in qs}), 6)
+            self.assertTrue(set(ids) & set(self.schedule.anchor1))
+            self.assertTrue(set(ids) & {qid for group in self.schedule.anchor2.values() for qid in group})
+            self.assertTrue(all('signals' not in o for q in qs for o in q['options']))
+
+    def test_profile_positive_negative_filter_and_raw(self):
+        ids = [131, 881, 412, 521, 263, 611]
+        qs = [self.schedule.by_id[q] for q in ids]
+        answers = {'131': 'all', '881': 'oud', '412': 'confidence', '521': 'vanilla', '263': 'fixed_place', '611': 'pop'}
+        p = build_profile(qs, answers)
+        self.assertEqual(p['filters'], {'allowed_pack_genders': ['men', 'women']})
+        self.assertEqual(len(p['positive_signals']), 2)
+        self.assertEqual(p['negative_signals'][0]['values'], [114, 760])
+        self.assertEqual(len(p['raw_answers']), 6)
+        self.assertEqual(p['raw_answers'][1]['shown_options'], qs[1]['options'])
+        self.assertEqual(p['mapping_version'], 'draft-v2')
+        self.assertEqual(p['mapping_sha256'], fingerprint(self.mapping))
+        with self.assertRaises(QuestionnaireError):
+            build_profile(qs, {**answers, '131': 'unisex'})
+        with self.assertRaises(QuestionnaireError):
+            build_profile(qs, {**answers, '999': 'x'})
+        with self.assertRaises(QuestionnaireError):
+            build_profile(qs, answers, questionnaire_version=1)
+
+    def test_every_option_extracts_exact_signals(self):
+        # Test all 309 options against valid six-question forms, independent of
+        # allocation order. The engine must preserve rather than infer evidence.
+        for q in self.mapping['questions']:
+            if q['question_id'] == 131:
+                ids = self.schedule.question_ids(1)
+            else:
+                others = [s for s in self.schedule.groups if s != q['section']][:4]
+                ids = [131, q['question_id'], *(self.schedule.groups[s][0] for s in others)]
+            qs = [self.schedule.by_id[qid] for qid in ids]
+            for o in q['options']:
+                answers = {str(x['question_id']): x['options'][0]['value'] for x in qs}
+                answers[str(q['question_id'])] = o['value']
+                p = build_profile(qs, answers)
+                actual = [s for s in p['positive_signals'] + p['negative_signals'] if s['question_id'] == q['question_id']]
+                self.assertEqual(actual, [{'question_id': q['question_id'], 'option_value': o['value'], **s} for s in o['signals']])

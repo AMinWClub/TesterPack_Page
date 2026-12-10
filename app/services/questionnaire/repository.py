@@ -10,7 +10,9 @@ from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference
 from pymongo.write_concern import WriteConcern
 
-from .bank import GENDER_ID, VERSION, QuestionnaireError, Schedule, ScheduleCache, fingerprint, positive_int
+from .bank import GENDER_ID, VERSION, QuestionnaireError, ScheduleCache, fingerprint, positive_int
+
+from .anchors import schedule_for
 
 BANKS = "tester_questions"
 ASSIGNMENTS = "tester_questionnaire_assignments"
@@ -29,7 +31,7 @@ async def import_bank(db, rows, version=VERSION):
     """Publish an immutable complete bank with one atomic insert, after indexes exist."""
     if not positive_int(version):
         raise QuestionnaireError("Version must be a positive integer")
-    schedule = Schedule(rows)
+    schedule = schedule_for(rows, version)
     digest = fingerprint(schedule.rows)
     banks, assignments = collections(db)
     await assignments.create_index([("questionnaire_version", ASCENDING), ("sequence", ASCENDING)],
@@ -51,7 +53,7 @@ async def load_schedule(banks, version):
     doc = await banks.find_one({"_id": version})
     if doc is None:
         raise QuestionnaireError(f"Bank version {version} has not been imported")
-    schedule = Schedule(doc.get("questions"))
+    schedule = schedule_for(doc.get("questions"), version)
     if fingerprint(schedule.rows) != doc.get("sha256"):
         raise QuestionnaireError(f"Bank version {version} failed integrity validation")
     return schedule

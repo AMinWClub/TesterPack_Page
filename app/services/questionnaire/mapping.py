@@ -1,0 +1,118 @@
+"""Immutable answer-to-signal data. No catalog scoring or product selection."""
+import json
+from copy import deepcopy
+from functools import lru_cache
+
+from .bank import DATA_DIR, GENDER_ID, SECTIONS, QuestionnaireError, fingerprint, read_bank, validate_bank
+
+MAPPING_PATH = DATA_DIR / 'questionnaire_mappings' / 'v2.json'
+WEIGHTS = {'strong': 1.0, 'medium': 0.7, 'weak': 0.35, 'research_only': 0.0}
+MODES = {'mainAccords': {'any_max'}, 'descriptiveTags': {'any_max'},
+         'notes': {'any_present'}, 'sillage': {'target', 'avoid_high'},
+         'longevity': {'prefer_higher'}, 'seasonVotes': {'day_night_share'},
+         **{'olfactory_preferences.' + k: {'target'} for k in ('temperature', 'sweetness', 'freshness')}}
+
+
+def require(condition, message):
+    if not condition:
+        raise QuestionnaireError(message)
+
+
+def question_shape(q):
+    return {k: q[k] for k in ('question_id', 'source_question_id', 'order', 'section', 'topic', 'type', 'question', 'presentation') if k in q} | {
+        'options': [{k: o[k] for k in ('value', 'label')} for o in q['options']]}
+
+
+def validate_mapping(mapping, rows):
+    rows = validate_bank(rows)
+    require(mapping.get('schema_version') == 1 and mapping.get('questionnaire_version') == 2
+            and mapping.get('mapping_version') == 'draft-v2', 'Unsupported mapping version')
+    require(mapping.get('source_sha256') == fingerprint(rows), 'Mapping bank fingerprint mismatch')
+    require(mapping.get('weight_levels') == WEIGHTS, 'Invalid weight levels')
+    questions = mapping['questions']
+    require([question_shape(q) for q in questions] == rows, 'Mapping question/option mismatch')
+    by_id = {q['question_id']: q for q in questions}
+    for q in questions:
+        for o in q['options']:
+            signals = o['signals']
+            use = o['matcher_use']
+            require(isinstance(signals, list) and use in ('score', 'filter', 'none')
+                    and len(signals) == (1 if use == 'score' else 0), 'Invalid signal count/use')
+            require((use == 'filter') == (q['question_id'] == GENDER_ID), 'Invalid filter question')
+            if use == 'filter':
+                require(o.get('allowed_pack_genders') == {'masculine': ['men'], 'feminine': ['women'], 'all': ['men', 'women']}.get(o['value']), 'Invalid gender filter')
+            for signal in signals:
+                field, mode, values = signal['field'], signal['mode'], signal['values']
+                require(mode in MODES.get(field, set()) and signal['polarity'] in ('positive', 'negative'), 'Invalid signal field/mode/polarity')
+                require(signal['evidence_level'] in ('strong', 'medium', 'weak') and type(signal['weight']) in (int, float)
+                        and signal['weight'] == WEIGHTS[signal['evidence_level']], 'Invalid signal weight')
+                require(isinstance(values, list) and (bool(values) != (mode == 'prefer_higher')), 'Invalid signal values')
+                require(all(type(v) is int and v > 0 if field == 'notes' else isinstance(v, str) and bool(v.strip()) for v in values), 'Invalid signal value type')
+                require(len(set(values)) == len(values), 'Duplicate signal value')
+                if mode == 'target':
+                    allowed = {'sillage': ('intimate', 'moderate', 'strong', 'enormous'), 'olfactory_preferences.temperature': ('cool', 'neutral', 'warm')}.get(field, ('low', 'medium', 'high'))
+                    require(len(values) == 1 and values[0] in allowed, 'Invalid target')
+                if mode == 'avoid_high':
+                    require(signal['polarity'] == 'negative' and set(values) == {'strong', 'enormous'}, 'Invalid avoidance')
+                if mode == 'day_night_share':
+                    require(len(values) == 1 and values[0] in ('day', 'night'), 'Invalid time target')
+    policy = mapping['selection_policy']
+    require(policy['version'] == 'controlled-random-v1' and policy['fixed_question_id'] == GENDER_ID
+            and policy['additional_questions'] == 5 and policy['unique_sections'] is True
+            and policy['remaining']['count'] == 3, 'Invalid allocation policy')
+    a1 = policy['anchor_1']; a2 = policy['anchor_2']
+    require(a1['section'] == 'olfactory_preferences' and a1['question_ids'] == [q['question_id'] for q in rows if q['section'] == a1['section']], 'Invalid first anchor')
+    groups = a2['eligible_question_ids_by_section']
+    require(set(groups) == {'desired_identity', 'sensory_preferences', 'fragrance_behavior'}
+            and a2['min_medium_or_strong_option_fraction'] == 0.5, 'Invalid second anchor')
+    for section, ids in groups.items():
+        require(bool(ids) and len(set(ids)) == len(ids), 'Empty/duplicate anchor group')
+        for qid in ids:
+            require(qid in by_id and by_id[qid]['section'] == section, 'Invalid anchor question')
+            opts = by_id[qid]['options']
+            require(sum(any(s['evidence_level'] in ('medium', 'strong') for s in o['signals']) for o in opts) / len(opts) >= 0.5, 'Anchor does not meet evidence threshold')
+    return mapping
+
+
+@lru_cache(maxsize=1)
+def _load():
+    try:
+        return validate_mapping(json.loads(MAPPING_PATH.read_text(encoding='utf-8')), read_bank())
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise QuestionnaireError(f'Invalid questionnaire mapping: {exc}') from exc
+
+
+def load_mapping():
+    """Return a defensive copy. The validated file is read once per process."""
+    return deepcopy(_load())
+
+
+def build_profile(questions, answers, *, questionnaire_version=2):
+    """Six assigned public questions and {str(question_id): option_value}.
+
+    Preserve evidence exactly; no deduplication, scoring, confidence, or fallback
+    here. These depend on the candidate pool and belong to the caller's matcher.
+    """
+    require(questionnaire_version == 2, 'No mapping for this bank version')
+    mapping = _load()
+    by_id = {q['question_id']: q for q in mapping['questions']}
+    require(isinstance(questions, list) and len(questions) == 6 and questions[0]['question_id'] == GENDER_ID
+            and len({q['section'] for q in questions}) == 6, 'Invalid profile form')
+    ids = [q['question_id'] for q in questions]
+    require(isinstance(answers, dict) and set(answers) == {str(qid) for qid in ids}, 'Incomplete or extra answers')
+    profile = {'questionnaire_version': 2, 'mapping_version': mapping['mapping_version'],
+               'mapping_sha256': fingerprint(mapping), 'filters': {}, 'positive_signals': [],
+               'negative_signals': [], 'raw_answers': []}
+    for q in questions:
+        qid = q['question_id']
+        require(qid in by_id and q == question_shape(by_id[qid]), 'Profile question differs from mapping')
+        value = answers[str(qid)]
+        option = next((o for o in by_id[qid]['options'] if o['value'] == value), None)
+        require(option is not None, 'Unknown selected option')
+        profile['raw_answers'].append({'question_id': qid, 'value': value, 'shown_options': deepcopy(q['options']),
+                                       'matcher_use': option['matcher_use']})
+        if option['matcher_use'] == 'filter':
+            profile['filters']['allowed_pack_genders'] = deepcopy(option['allowed_pack_genders'])
+        for signal in option['signals']:
+            profile[signal['polarity'] + '_signals'].append({'question_id': qid, 'option_value': value, **deepcopy(signal)})
+    return profile

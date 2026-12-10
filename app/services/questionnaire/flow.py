@@ -10,6 +10,7 @@ from pymongo import ReturnDocument
 
 from app import selections as s
 from .bank import QuestionnaireError
+from .mapping import build_profile
 from .flow_rules import complete_answers, split_capacity, valid_answer
 from .repository import get_assignment, get_or_assign
 
@@ -29,10 +30,14 @@ def capacities(selection):
 
 def public_state(selection):
     """Only token-scoped flow data; never expose internal IDs, hashes or history."""
-    return {key: selection[key] for key in (
+    result = {key: selection[key] for key in (
         'flow_version', 'flow_stage', 'flow_revision', 'customer_count', 'matcher_count',
         'questionnaire', 'matcher', 'customer', 'selection_breakdown',
     ) if key in selection}
+    if "matcher" in result:
+        result["matcher"] = {k: v for k, v in result["matcher"].items() if k in (
+            "status", "version", "answer_revision", "selected_pids", "completed_at")}
+    return result
 
 
 async def record_open(collections, selection):
@@ -144,6 +149,11 @@ async def complete(db, settings, token, revision):
         s.fail(422, 'incomplete_questionnaire', 'به تمام سؤال‌ها پاسخ دهید.')
     questionnaire['completed_at'] = window['now']
     matcher = {'status': 'pending', 'answer_revision': questionnaire['revision']}
+    if questionnaire['version'] == 2:
+        try:
+            matcher['profile'] = build_profile(form['questions'], {k: v['value'] for k, v in questionnaire['answers'].items()}, questionnaire_version=2)
+        except QuestionnaireError:
+            s.fail(503, 'questionnaire_unavailable', 'پرسشنامه موقتاً در دسترس نیست.')
     fields = {'questionnaire': questionnaire, 'flow_stage': 'matching', 'matcher': matcher}
     if selection['matcher_count'] == 0:
         fields.update(flow_stage='customer_selection', matcher={**matcher, 'status': 'completed', 'version': 'none',
@@ -161,7 +171,8 @@ async def matcher_input(db, settings, token, revision):
         s.fail(409, 'inconsistent_flow', 'پرسشنامه نیاز به بررسی دارد.')
     return {'order_id': selection['order_id'], 'questionnaire_version': q['version'],
             'questions': form['questions'], 'answers': {k: v['value'] for k, v in q['answers'].items()},
-            'answer_revision': q['revision'], 'flow_revision': revision, 'required_count': selection['matcher_count']}
+            'answer_revision': q['revision'], 'flow_revision': revision, 'required_count': selection['matcher_count'],
+            'profile': deepcopy(selection.get('matcher', {}).get('profile'))}
 
 
 async def store_matcher_result(db, settings, token, revision, *, answer_revision, version, pids):
@@ -175,7 +186,7 @@ async def store_matcher_result(db, settings, token, revision, *, answer_revision
     # Temporary catalog eligibility boundary, same as the final write.
     await s.product_names(db, pids)
     await write_step(collections, selection, window, {'flow_stage': 'customer_selection',
-        'matcher': {'status': 'completed', 'version': version, 'answer_revision': answer_revision,
+        'matcher': {**selection.get('matcher', {}), 'status': 'completed', 'version': version, 'answer_revision': answer_revision,
                     'selected_pids': pids, 'completed_at': window['now']}, 'customer': {'selected_pids': []}})
     return await s.context(db, settings, token, known_form=form)
 

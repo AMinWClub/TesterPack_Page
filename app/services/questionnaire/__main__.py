@@ -4,7 +4,7 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
-from .bank import DEFAULT_BANK, VERSION, QuestionnaireError, read_bank
+from .bank import DEFAULT_BANK, LEGACY_BANK, VERSION, QuestionnaireError, read_bank
 
 
 async def run(args):
@@ -17,7 +17,7 @@ async def run(args):
     try:
         db = client[MONGODB_DB_NAME]
         if args.command == "import":
-            result = await import_bank(db, read_bank(args.file), args.version)
+            result = await import_bank(db, read_bank(args.file or (LEGACY_BANK if args.version == 1 else DEFAULT_BANK)), args.version)
         else:
             since = datetime.now(timezone.utc) - timedelta(days=args.days) if args.days else None
             result = await distribution(db, args.version, since)
@@ -30,7 +30,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     imp = sub.add_parser("import", help="Import an immutable bank version")
-    imp.add_argument("--file", default=DEFAULT_BANK)
+    imp.add_argument("--file", help="Defaults to bundled bank for the selected version")
     stats = sub.add_parser("stats", help="Read allocation distribution")
     stats.add_argument("--days", type=int, help="Report only the last N days")
     for command in (imp, stats):

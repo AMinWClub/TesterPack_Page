@@ -49,7 +49,7 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(saved['opened_at'], datetime)
         revision = saved['flow_revision']
         results = await asyncio.gather(*(self.call('questionnaire/answer', revision=revision, question_id=131, value=v)
-                                         for v in ('feminine', 'unisex')))
+                                         for v in ('feminine', 'masculine')))
         self.assertEqual(sorted(r[0] for r in results), [200, 409])
         await self.call()
         self.assertEqual((await self.selection())['opened_at'], saved['opened_at'])
@@ -63,6 +63,8 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
             await self.step('questionnaire/answer', question_id=q['question_id'], value=q['options'][0]['value'])
         await self.step('questionnaire/complete')
         data = await flow.matcher_input(self.db, self.config, self.token, (await self.selection())['flow_revision'])
+        self.assertEqual(data['profile']['filters']['allowed_pack_genders'], ['men'])
+        self.assertNotIn('profile', (await self.call())[1]['selection']['matcher'])
         await flow.store_matcher_result(self.db, self.config, self.token, data['flow_revision'],
             answer_revision=data['answer_revision'], version='test-only', pids=['1','2','3'])
         await self.step('draft', pids=['4','5','6'])

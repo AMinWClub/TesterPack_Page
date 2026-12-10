@@ -5,8 +5,10 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from time import monotonic
 
-DEFAULT_BANK = Path(__file__).resolve().parents[3] / "data" / "sorrad_selected_questions.json"
-VERSION = 1
+DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+LEGACY_BANK = DATA_DIR / "sorrad_selected_questions.json"
+DEFAULT_BANK = DATA_DIR / "sorrad_selected_questions_v2.json"
+VERSION = 2
 GENDER_ID = 131
 SECTIONS = (
     "personality", "visual_preferences", "desired_identity", "sensory_preferences",

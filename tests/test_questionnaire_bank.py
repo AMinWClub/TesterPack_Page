@@ -3,12 +3,12 @@ import unittest
 from collections import Counter
 from itertools import combinations
 
-from app.services.questionnaire.bank import GENDER_ID, SECTIONS, QuestionnaireError, Schedule, fingerprint, read_bank, validate_bank
+from app.services.questionnaire.bank import LEGACY_BANK, GENDER_ID, SECTIONS, QuestionnaireError, Schedule, fingerprint, read_bank, validate_bank
 
 
 class BankTests(unittest.TestCase):
     def setUp(self):
-        self.rows = read_bank()
+        self.rows = read_bank(LEGACY_BANK)
         self.schedule = Schedule(self.rows)
 
     def test_original_bank(self):
