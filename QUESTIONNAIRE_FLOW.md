@@ -4,8 +4,8 @@
 
 Version 1 remains the default and keeps the existing full manual selection UI.
 Version 2 uses the same SMS link format and serves the questionnaire UI at that
-link. The standalone `/catalog-v2` remains a read-only matcher preview with JSON
-export. It uses a randomly generated form and never records a customer selection.
+link. The standalone `/catalog-v2` previews the same transition, manual catalog
+and confirmation with a randomly generated form and in-memory selections.
 
 The link's `flow_version` and total `required_count` are frozen on initial issuance
 (`ensure_selection`, `$setOnInsert`). Existing links without a version are treated

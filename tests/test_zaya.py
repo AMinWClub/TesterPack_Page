@@ -233,7 +233,7 @@ class ZayaWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_payment_deadline_crossed_during_shortening_prevents_sms(self):
         def shortened(*args, **kwargs):
-            self.db["preprocess_orders"].documents[0]["date_paid"] = datetime.now(timezone.utc) - timedelta(minutes=41)
+            self.db["preprocess_orders"].documents[0]["date_paid"] = datetime.now(timezone.utc) - timedelta(minutes=71)
             return zaya.ZayaResult(SHORT, 201)
         with patch.object(zaya, "post_link", side_effect=shortened):
             self.assertEqual((await self.run_worker())["accepted"], 0)

@@ -199,7 +199,9 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_payment_deadline_limits_sms_window_at_exact_boundary(self):
         self.freeze_window()
-        self.stored_order["date_paid"] = (self.clock - timedelta(minutes=35)).isoformat()
+        self.config = replace(self.config, selection_window_minutes=60)
+        self.app.state.selection_settings = self.config
+        self.stored_order["date_paid"] = (self.clock - timedelta(minutes=65)).isoformat()
         selection = (await self.call())[1]["selection"]
         self.assertEqual(selection["remaining_seconds"], 300)
         self.clock += timedelta(minutes=5)
@@ -221,7 +223,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.stored_order["date_paid"] = self.clock
         original = self.db["preprocess_orders"].update_one
         async def expire_before_write(*args, **kwargs):
-            self.stored_order["date_paid"] = self.clock - timedelta(minutes=40)
+            self.stored_order["date_paid"] = self.clock - timedelta(minutes=70)
             return await original(*args, **kwargs)
         with patch.object(self.db["preprocess_orders"], "update_one", side_effect=expire_before_write):
             self.assertNotEqual((await self.call("submit", pids=self.pids))[0], 200)

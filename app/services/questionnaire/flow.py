@@ -5,7 +5,6 @@ concurrency on the selection document. The existing submission intent is the
 only route that writes a customer's final products to the order collection.
 """
 import logging
-from collections import Counter
 from copy import deepcopy
 from datetime import timedelta
 from time import monotonic
@@ -274,12 +273,8 @@ async def run_match(db, settings, token, revision, *, pack_catalog=None, known_f
             events.emit("matcher_fallback_triggered")
 
         events.stage = "availability"
-        candidates = sorted({slot['pid'] for pack in eligible_packs for slot in pack['slots']})
-        rows = await s.eligible_products(db, pids=candidates)
-        counts = Counter(s.canonical_pid(row.get('pid')) for row in rows)
-        available = {s.canonical_pid(row.get('pid')) for row in rows
-                     if counts[s.canonical_pid(row.get('pid'))] == 1
-                     and isinstance(row.get('name'), str) and row['name'].strip()}
+        rows = await s.eligible_products(db, pids=pack_allocation.pack_candidate_pids(eligible_packs))
+        available = pack_allocation.available_pack_pids(rows)
         events.stage = "allocation"
         pack_id, score, slots = pack_allocation.allocate_ranked(result, eligible_packs, inputs['required_count'], available, allowed)
         substitutions = [slot for slot in slots if 'replaced_slot_id' in slot or slot['band'] != slot['requested_band']]

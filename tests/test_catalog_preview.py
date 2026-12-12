@@ -29,9 +29,16 @@ class CatalogPreviewTests(unittest.TestCase):
         self.assertIn('name="tester-selection-count" content="4"', html)
         self.assertIn('id="totalCount">۷</b>', html)
         self.assertIn('id="previewSelectionCount" hidden> · <b id="mobileCount">۰</b> از <span data-tester-count>۴</span>', html)
+        self.assertIn('id="introMatcherCount">۳</span>', html)
+        self.assertIn('id="introCustomerCount">۴</span>', html)
         self.assertNotIn('__CUSTOMER_COUNT', html)
         self.assertNotIn('__TOTAL_COUNT', html)
         self.assertNotIn('__PREVIEW_QUESTIONS__', html)
         raw = re.search(r'<script type="application/json" id="previewQuestions">(.*?)</script>', html).group(1)
         self.assertNotIn('<', raw)
         self.assertEqual(json.loads(raw), questions)
+
+    def test_single_tester_intro_only_shows_customer_selection(self):
+        html = render_preview(1)
+        self.assertIn('id="introMatcherHint" hidden>', html)
+        self.assertIn('id="introCustomerCount">۱</span> <span id="introCustomerUnit">عطر رو</span>', html)

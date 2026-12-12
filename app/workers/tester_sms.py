@@ -39,7 +39,7 @@ from app.services.url_shortener.zaya import (
     COLLECTION as URLS, ZayaConfig, ZayaConfigurationError, ZayaShortener,
     check_index as check_url_index, create_index as create_url_index,
 )
-from app.workers.paid_release import create_index as create_paid_index, paid_at_expression, release_paid_orders
+from app.workers.paid_release import PAID_MS, create_index as create_paid_index, paid_at_expression, release_paid_orders
 
 NOTIFICATIONS = "tester_sms_notifications"
 SELECTIONS = "tester_selections"
@@ -205,7 +205,7 @@ def order_filter(settings: WorkerSettings) -> dict:
 def paid_window_guard() -> dict:
     return {"$let": {"vars": {"paid_at": paid_at_expression()}, "in": {"$and": [
         {"$ne": ["$$paid_at", None]},
-        {"$lt": ["$$NOW", {"$add": ["$$paid_at", 40 * 60 * 1000]}]},
+        {"$lt": ["$$NOW", {"$add": ["$$paid_at", PAID_MS]}]},
     ]}}}
 
 

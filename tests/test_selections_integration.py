@@ -123,7 +123,7 @@ class SelectionMongoTests(unittest.IsolatedAsyncioTestCase):
             task = asyncio.create_task(self.call("submit", pids=self.pids))
             await asyncio.wait_for(entered.wait(), 10)
             await self.db.preprocess_orders.update_one({"_id": self.source_order["_id"]},
-                {"$set": {"date_paid": datetime.now(timezone.utc) - timedelta(minutes=41)}})
+                {"$set": {"date_paid": datetime.now(timezone.utc) - timedelta(minutes=71)}})
             result = await release_paid_orders(self.db.preprocess_orders)
             self.assertEqual(result["released_paid_timeout"], 1)
             continue_write.set()
@@ -146,7 +146,7 @@ class SelectionMongoTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_standalone_paid_release_ignores_broken_sms_and_release_settings(self):
         await self.db.preprocess_orders.update_one({"_id": self.source_order["_id"]},
-            {"$set": {"date_paid": datetime.now(timezone.utc) - timedelta(minutes=41)}})
+            {"$set": {"date_paid": datetime.now(timezone.utc) - timedelta(minutes=71)}})
         args = SimpleNamespace(release_paid_timeout=True, create_paid_index=False, dry_run=False, limit=5)
         with patch.dict(os.environ, {"APP_ENV": "local", "MONGODB_DB_NAME_LOCAL": self.database_name,
                 "TESTER_SELECTION_BASE_URL_LOCAL": "http://localhost:8000", "TESTER_ORDERS_COLLECTION": self.config.orders_collection,
@@ -534,16 +534,22 @@ class SelectionMongoTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await orders.find_one({"_id": fixture["_id"]}), fixture)
         # The payment boundary is also strict, with BOTH sides evaluated at the
         # same server NOW in one pipeline, even if the SMS window is still open.
-        fixture = order()
-        await orders.insert_one(fixture)
-        await orders.update_one({"_id": fixture["_id"]}, [
-            {"$set": {"date_paid": {"$subtract": ["$$NOW", 40 * 60 * 1000]}}},
-            *service.order_write_pipeline(intent, {"expires_at": {"$add": ["$$NOW", 30 * 60 * 1000]}}),
-        ])
-        saved = await orders.find_one({"_id": fixture["_id"]})
-        self.assertEqual(saved["state"], "pending")
-        self.assertNotIn("recommended_products", saved)
-        self.assertNotIn(service.ORDER_MARKER, saved)
+        for offset in (-1, 0, 1):
+            with self.subTest(offset=offset):
+                fixture = order()
+                await orders.insert_one(fixture)
+                await orders.update_one({"_id": fixture["_id"]}, [
+                    {"$set": {"date_paid": {"$subtract": ["$$NOW", 70 * 60 * 1000 + offset]}}},
+                    *service.order_write_pipeline(intent, {"expires_at": {"$add": ["$$NOW", 60 * 60 * 1000]}}),
+                ])
+                saved = await orders.find_one({"_id": fixture["_id"]})
+                if offset < 0:
+                    self.assertEqual(saved["state"], "not_seen")
+                    self.assertEqual(saved["recommended_products"], intent["selected_names"])
+                else:
+                    self.assertEqual(saved["state"], "pending")
+                    self.assertNotIn("recommended_products", saved)
+                    self.assertNotIn(service.ORDER_MARKER, saved)
 
     async def test_review_required_remains_support_state_after_expiry_or_missing_acceptance(self):
         with patch("app.selections.finish_intent", side_effect=SimulatedCrash):

@@ -485,16 +485,16 @@ class TesterWorkerTests(unittest.IsolatedAsyncioTestCase):
         now = datetime.now(timezone.utc)
         with patch("tests.test_tester_sms_worker.mongo_now", return_value=now):
             source = self.db["preprocess_orders"].documents[0]
-            for paid in (now - timedelta(minutes=40), now - timedelta(hours=1), None, "invalid", True):
+            for paid in (now - timedelta(minutes=70), now - timedelta(hours=2), None, "invalid", True):
                 source["date_paid"] = paid
                 self.assertEqual((await self.run_worker())["eligible"], 0)
             self.http.assert_not_called()
-            source["date_paid"] = now - timedelta(minutes=39)
+            source["date_paid"] = now - timedelta(minutes=69)
             self.http.side_effect = TimeoutError("synthetic timeout")
             await self.run_worker()
             self.make_retry_due()
             before = copy.deepcopy(self.notification())
-            source["date_paid"] = now - timedelta(minutes=40)
+            source["date_paid"] = now - timedelta(minutes=70)
             await self.run_worker()
             self.assertEqual(self.notification(), before)
             self.assertEqual(self.http.call_count, 1)
@@ -503,7 +503,7 @@ class TesterWorkerTests(unittest.IsolatedAsyncioTestCase):
         original = worker.claim_notification
         async def expire_after_claim(*args, **kwargs):
             claimed = await original(*args, **kwargs)
-            self.db["preprocess_orders"].documents[0]["date_paid"] = mongo_now() - timedelta(minutes=41)
+            self.db["preprocess_orders"].documents[0]["date_paid"] = mongo_now() - timedelta(minutes=71)
             return claimed
         with patch.object(worker, "claim_notification", side_effect=expire_after_claim):
             self.assertEqual((await self.run_worker())["skipped"], 1)

@@ -42,11 +42,16 @@ async function main() {
     });
     const responses = new Map();
     const exceptions = [];
+    const previewPosts = [];
+    let trackPreview = false;
     let sequence = 0;
     socket.onmessage = event => {
       const message = JSON.parse(event.data);
       if (message.method === 'Runtime.exceptionThrown') {
         exceptions.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
+      }
+      if (trackPreview && message.method === 'Network.requestWillBeSent' && message.params.request.method === 'POST') {
+        previewPosts.push(new URL(message.params.request.url).pathname);
       }
       if (responses.has(message.id)) {
         responses.get(message.id)(message.result);
@@ -69,14 +74,77 @@ async function main() {
       } catch {
         const state = await evaluate(`({
           selectionState, mode: document.body.dataset.selectionMode,
+          contextBusy, introHidden: document.querySelector('#intro')?.hidden,
+          workspaceHidden: document.querySelector('#workspace')?.hidden,
+          startDisabled: document.querySelector('#startButton')?.disabled,
           matchError: document.querySelector('.pack-match-error')?.textContent,
-          packing: document.body.classList.contains('is-packing'),
-          results: document.querySelectorAll('#packMatchResult li').length
+          packing: document.body.classList.contains('is-packing')
         })`);
         assert.fail(`${condition}\n${JSON.stringify({state, exceptions})}`);
       }
     }
     const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    const headerCountdown = '.site-header .selection-countdown';
+    const countdownText = () => evaluate('document.querySelector(".site-header [role=timer]").textContent');
+    async function verifyHeaderCountdown() {
+      const layout = await evaluate(`(() => {
+        const countdown = document.querySelector(${JSON.stringify(headerCountdown)});
+        const logo = document.querySelector('.site-header .logo').getBoundingClientRect();
+        const link = document.querySelector('.site-header .secure-label').getBoundingClientRect();
+        const timer = countdown.getBoundingClientRect();
+        return {
+          visible: !countdown.hidden && timer.width > 0 && timer.height > 0,
+          between: logo.left >= timer.right && timer.left >= link.right,
+          fits: link.left >= 0 && logo.right <= document.documentElement.clientWidth,
+        };
+      })()`);
+      assert.deepEqual(layout, {visible:true, between:true, fits:true});
+      const text = await countdownText();
+      assert.match(text, /^[۰-۹]+:[۰-۹]{2}$/);
+      return text;
+    }
+    async function verifySeasonFilter() {
+      await ready('!document.querySelector("#collection").getAnimations().length');
+      await evaluate('document.querySelector("#seasonFilter summary").scrollIntoView({block:"center", behavior:"instant"})');
+      await click('#seasonFilter summary');
+      const filter = await evaluate(`(() => {
+        const menu = document.querySelector('#seasonFilter');
+        const picker = menu.querySelector('.season-picker').getBoundingClientRect();
+        const options = [...menu.querySelectorAll('.season-option')];
+        return {
+          options: options.map(option => option.querySelector('input').value),
+          inViewport: menu.open && picker.left >= 0 && picker.right <= document.documentElement.clientWidth,
+          visible: options.every(option => {
+            const text = option.querySelector('span').getBoundingClientRect();
+            return document.elementFromPoint(text.left + text.width / 2, text.top + text.height / 2)
+              ?.closest('.season-option') === option;
+          }),
+        };
+      })()`);
+      assert.deepEqual(filter, {options:['spring', 'summer', 'autumn', 'winter'], inViewport:true, visible:true});
+      await click('#seasonOptions input[value="winter"]');
+      assert(await evaluate('activeSeasons.has("winter") && filteredProducts.length > 0 && filteredProducts.every(product => product.seasonKeys.includes("winter"))'));
+      await click('#clearAllFilters');
+    }
+    async function verifyHandoff(selector) {
+      await evaluate(`(() => {
+        window.handoffChanges = [];
+        const observer = new MutationObserver(records => records.forEach(({target}) => {
+          window.handoffChanges.push({id: target.id, visible: !target.hidden});
+        }));
+        for (const id of ['matchingPanel', 'packingScene', 'selectionIntro']) {
+          observer.observe(document.getElementById(id), {attributeFilter: ['hidden']});
+        }
+      })()`);
+      await click(selector);
+      await ready('!document.querySelector("#selectionIntro").hidden');
+      const changes = await evaluate('window.handoffChanges');
+      const packingStarted = changes.findIndex(change => change.id === 'packingScene' && change.visible);
+      const packingEnded = changes.findIndex((change, index) => index > packingStarted && change.id === 'packingScene' && !change.visible);
+      const introShown = changes.findIndex(change => change.id === 'selectionIntro' && change.visible);
+      assert(packingStarted >= 0 && packingEnded > packingStarted && introShown > packingEnded, JSON.stringify(changes));
+      assert(!changes.some(change => change.id === 'matchingPanel' && change.visible), JSON.stringify(changes));
+    }
     const search = text => evaluate(`(() => {
       const input = document.querySelector('#searchInput');
       input.value = ${JSON.stringify(text)};
@@ -95,6 +163,8 @@ async function main() {
 
     await send('Runtime.enable');
     await send('Page.enable');
+    await send('Network.enable');
+    await send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'no-preference'}]});
     for (const [scenario, width, height] of [['flow_v2_mobile', 390, 844], ['flow_v2_desktop', 1440, 900]]) {
       const retryInventory = scenario === 'flow_v2_mobile';
       const firstAnswer = retryInventory ? '.preview-option input[value="feminine"]' : '.preview-option input';
@@ -105,15 +175,20 @@ async function main() {
       await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor:1, mobile:width < 500});
       await navigate(fixtures[scenario].path);
       await ready('isQuestionnaireSelection && !contextBusy && selectionState === "pending"');
-      assert(await evaluate('!intro.hidden && document.querySelector("#downloadMatch").hidden'));
+      assert(await evaluate('!intro.hidden && !document.querySelector("#downloadMatch")'));
+      assert(await evaluate('!document.querySelector("#introMatcherHint").hidden && document.querySelector("#introMatcherCount").textContent === farsiNumber(3) && document.querySelector("#introCustomerCount").textContent === farsiNumber(3)'));
+      const firstCountdown = await verifyHeaderCountdown();
+      await ready('!contextBusy && !document.querySelector("#startButton").disabled');
       await click('#startButton');
       await ready('!document.querySelector("#workspace").inert');
+      await ready(`document.querySelector(".site-header [role=timer]").textContent < ${JSON.stringify(firstCountdown)}`);
       assert(await evaluate('document.querySelector("#totalCount").textContent === farsiNumber(3)'));
       const firstTitle = await evaluate('document.querySelector("#previewQuestionTitle").textContent');
       await click(firstAnswer);
       await ready('questionnaireSelection.questionnaire.revision === 1 && !flowBusy');
       await reload();
       await ready('!contextBusy && !document.querySelector("#workspace").inert');
+      assert((await verifyHeaderCountdown()) < firstCountdown);
       assert.equal(await evaluate('Object.keys(questionnaireSelection.questionnaire.answers).length'), 1);
       await click('.preview-back');
       assert.equal(await evaluate('document.querySelector("#previewQuestionTitle").textContent'), firstTitle);
@@ -136,14 +211,22 @@ async function main() {
         } finally {
           setStock(true, true);
         }
-        await click('#retryMatcher');
+        await verifyHandoff('#retryMatcher');
       } else {
-        await click('.preview-next');
+        await verifyHandoff('.preview-next');
       }
-      await ready('!document.querySelector("#selectionIntro").hidden');
       assert(await evaluate('fixedPids.length === 3 && MAX_TESTERS === 3 && selected.length === 0'));
       await click('#continueToCatalog');
       await ready('catalogState === "ready" && document.body.classList.contains("is-catalog")');
+      if (retryInventory) {
+        await send('Emulation.setDeviceMetricsOverride', {width:320, height:740, deviceScaleFactor:1, mobile:true});
+        await verifyHeaderCountdown();
+        await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor:1, mobile:true});
+      }
+      await evaluate('window.scrollTo({top:400, behavior:"instant"})');
+      await ready('scrollY > 50 && document.querySelector(".site-header").getBoundingClientRect().top === 0');
+      await verifyHeaderCountdown();
+      await verifySeasonFilter();
       const fixed = await evaluate('fixedPids');
       const aliases = await evaluate('questionnaireSelection.matcher.excluded_alias_pids');
       const hidden = [...fixed, ...aliases];
@@ -195,7 +278,17 @@ async function main() {
       }
       await evaluate('toggleProduct(fixedPids[0])');
       assert.equal(await evaluate('selected.length'), 0);
-      await click('#pack');
+      const openingReview = await evaluate(`(() => {
+        document.querySelector('#pack').click();
+        const dialog = document.querySelector('#packReviewDialog');
+        const liner = dialog.querySelector('.pack-review-liner');
+        return {
+          open: dialog.open,
+          linerVisible: liner?.getBoundingClientRect().width > 0 && getComputedStyle(liner).backgroundColor !== 'rgba(0, 0, 0, 0)',
+          contentsHidden: document.querySelector('#packReviewContents').hidden,
+        };
+      })()`);
+      assert.deepEqual(openingReview, {open:true, linerVisible:true, contentsHidden:true});
       await ready('document.querySelector("#packReviewDialog").open && !document.querySelector("#packReviewContents").hidden');
       assert(await evaluate('document.querySelector("#packReviewCards #selectedList .selection-empty") !== null'));
       assert.equal(await evaluate('document.querySelectorAll("#packReviewCards #selectedList .selected-item").length'), 0);
@@ -226,6 +319,7 @@ async function main() {
       assert(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
       await click('#submitPackReview');
       await ready('selectionState === "submitted" && !document.querySelector("#packReviewDialog").open');
+      assert(await evaluate(`document.querySelector(${JSON.stringify(headerCountdown)}).hidden`));
       const receipt = await evaluate('[...document.querySelectorAll("#submittedList li")].map(node => node.textContent)');
       assert.deepEqual(receipt, savedCustomerNames);
       assert.deepEqual(await evaluate('questionnaireSelection.selected_pids'), [...fixed, ...customerPids]);
@@ -243,24 +337,43 @@ async function main() {
 
     await navigate(fixtures.flow_v2_expired.path);
     await ready('selectionState === "expired" && !document.querySelector("#selectionNotice").hidden');
+    assert(await evaluate(`document.querySelector(${JSON.stringify(headerCountdown)}).hidden`));
     assert(await evaluate('document.querySelector("#pack").hidden'));
     await navigate('/Ab09Ab09Ab09Ab09Ab');
     await ready('selectionState === "error" && !document.querySelector("#orderState").hidden');
+    trackPreview = true;
+    await send('Emulation.setDeviceMetricsOverride', {width:390, height:844, deviceScaleFactor:1, mobile:true});
     await navigate('/catalog-v2');
     await ready('selectionState === "preview" && !document.querySelector("#intro").hidden');
+    assert(await evaluate(`document.querySelector(${JSON.stringify(headerCountdown)}).hidden`));
     await click('#startButton');
     await ready('!document.querySelector("#workspace").inert');
     for (let index = 0; index < 6; index++) {
       await click('.preview-option input');
-      await click('.preview-next');
+      if (index < 5) await click('.preview-next');
     }
-    await ready('!document.querySelector("#selectionIntro").hidden');
-    assert(await evaluate('!document.querySelector("#downloadMatch").hidden && document.querySelectorAll("#packMatchResult li").length === 10'));
+    await verifyHandoff('.preview-next');
+    assert(await evaluate('!document.querySelector("#downloadMatch, #packMatchResult") && document.querySelector("#continueToCatalog").textContent.trim() === "ادامه"'));
+    assert(await evaluate('document.querySelector("#selectionIntroTitle").textContent.includes(farsiNumber(MAX_TESTERS))'));
     await click('#continueToCatalog');
     await ready('catalogState === "ready" && document.body.classList.contains("is-catalog")');
-    assert.deepEqual(await search('Canonical Alias Fixture'), ['7608']);
+    await verifySeasonFilter();
+    assert(await evaluate('excludedCatalogPids.size > 0 && filteredProducts.every(product => !fixedHas(product.pid))'));
+    const previewCapacity = await evaluate('MAX_TESTERS');
+    for (let count = 1; count <= previewCapacity; count++) {
+      await click('.product-button:not(:disabled)[aria-pressed="false"]');
+      await ready(`selected.length === ${count}`);
+    }
+    await click('#openDrawer');
+    await ready('document.querySelector("#packReviewDialog").open && !document.querySelector("#packReviewContents").hidden');
+    await click('#submitPackReview');
+    await ready('!document.querySelector("#submittedSelection").hidden');
+    assert.equal(await evaluate('document.querySelectorAll("#submittedList li").length'), previewCapacity);
+    await reload();
+    await ready('selectionState === "preview" && selected.length === 0');
+    assert.deepEqual(previewPosts, ['/api/tester/preview/allocation']);
     assert.deepEqual(exceptions, []);
-    console.log('PASS: Flow v2 mobile and desktop, stock retry, catalog exclusions, manual-only review and refreshed receipt, combined submission and independent preview.');
+    console.log('PASS: Flow v2 mobile and desktop, header countdown, stock retry, catalog exclusions, manual-only review and refreshed receipt, combined submission and independent preview.');
   } finally {
     socket?.close();
     browser.kill();

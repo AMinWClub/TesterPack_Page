@@ -23,7 +23,7 @@ class SelectionRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 200)
             self.assertIn(b'data-selection-mode="production"', body)
             self.assertIn(b'id="previewQuestions">[]</script>', body)
-            self.assertIn(b'id="downloadMatch" class="preview-back" type="button" hidden', body)
+            self.assertNotIn(b'id="downloadMatch"', body)
             self.assertNotIn(token.encode(), body)
             self.assertEqual(headers["cache-control"], "no-store")
             self.assertEqual(find.call_args.args[0], {
@@ -35,6 +35,7 @@ class SelectionRouteTests(unittest.IsolatedAsyncioTestCase):
             preview = await request(app, "/catalog-v2", method="GET")
             self.assertIn(b'data-selection-mode="preview"', preview[1])
             self.assertNotIn(b'id="previewQuestions">[]</script>', preview[1])
+            self.assertNotIn(b'id="packMatchResult"', preview[1])
             self.assertEqual(find.await_count, 3)
         finally:
             app.state.db = initial

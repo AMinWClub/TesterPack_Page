@@ -95,11 +95,11 @@ class TesterReleaseMongoTests(unittest.IsolatedAsyncioTestCase):
         return await self.collections["orders"].find_one({"_id": source["_id"]})
 
     async def test_paid_timeout_fallback_real_dates_strings_and_dry_run(self):
-        old = self.now - timedelta(minutes=41)
+        old = self.now - timedelta(minutes=71)
         sources = [
             order(date_paid=old),
             order(date_paid=old.replace(microsecond=511869).isoformat().replace("+00:00", "Z")),
-            order(date_paid=self.now - timedelta(minutes=39)),
+            order(date_paid=self.now - timedelta(minutes=69)),
             order(date_paid="invalid"), order(date_paid=None),
             order(date_paid=[old]), order(date_paid=0),
             order(date_paid=old, state=["pending"]), order(date_paid=old, state="processing"),

@@ -1,4 +1,5 @@
 """Allocate eligible stock from fixed packs without changing their rankings."""
+from collections import Counter
 from random import SystemRandom
 
 from app.catalog import canonical_pid
@@ -16,6 +17,16 @@ QUOTAS = (
 
 class AllocationUnavailable(ValueError):
     """No eligible pack can satisfy the full capacity."""
+
+
+def pack_candidate_pids(packs):
+    return sorted({slot["pid"] for pack in packs for slot in pack["slots"]})
+
+
+def available_pack_pids(rows):
+    counts = Counter(canonical_pid(row.get("pid")) for row in rows)
+    return {pid for row in rows if (pid := canonical_pid(row.get("pid"))) is not None
+            and counts[pid] == 1 and isinstance(row.get("name"), str) and row["name"].strip()}
 
 
 def allocate_pack(pack, capacity, scores, available, *, rng=None):

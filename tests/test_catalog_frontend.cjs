@@ -42,6 +42,9 @@ async function main() {
       seasonKeys: i % 3 === 0 ? ['spring', 'summer'] : i % 3 === 1 ? ['autumn', 'winter'] : [],
       accordKeys: i % 4 === 0 ? ['woody', 'sweet'] : i % 4 === 1 ? ['sweet'] : i % 4 === 2 ? ['mystery accord'] : [],
     }));
+    ['7855', '6102', '7292', '6085', '5480', '7272', '7865', '5562', '7300', '5921', '6409'].forEach((pid, offset) => {
+      fixtures[470 + offset].pid = pid;
+    });
     function fixtureDetail(pid) {
       return { ...fixtures.find(item => item.pid === pid), mainAccords: [{ name: 'چوبی', strength: 80.24, color: '#774414' }],
         notesTop: [{ name: 'رز', originalName: 'Rose', noteId: '105', image: null }], notesMiddle: [], notesBase: [],
@@ -193,6 +196,27 @@ async function main() {
     assert(await evaluate('!document.querySelector("#emptyResults").hidden && document.querySelector("#resultCount").textContent.includes("۰")'));
     await evaluate(`document.querySelector('#resetFilters').click()`);
     assert(await evaluate('filteredProducts.length===498 && !activeAccords.size && !activeSeasons.size && query==="" && selected.length===4 && document.querySelector("#activeCatalogFilters").hidden'));
+    for (const [key, label, expected] of [
+      ['charmer', 'اغواگر', ['6085', '6409']],
+      ['wealth', 'ثروت', ['5480', '7272', '6102']],
+      ['long-lasting', 'ماندگارترین', ['5480', '7292', '6102']],
+    ]) {
+      await click(`[data-filter="${key}"]`);
+      assert.deepEqual(await evaluate('filteredProducts.map(product => product.pid)'), expected);
+      assert(await evaluate(`document.querySelector('[data-filter="${key}"]').getAttribute('aria-pressed') === 'true'
+        && document.querySelector('#activeFilterTags [data-clear-group="pill"]').textContent.includes(${JSON.stringify(label)})`));
+    }
+    await evaluate(`setCatalogExclusions(['7292']);renderCatalog()`);
+    assert.deepEqual(await evaluate('filteredProducts.map(product => product.pid)'), ['5480', '6102']);
+    await evaluate('setCatalogExclusions([])');
+    await click('[data-filter="wealth"]');
+    await evaluate(`document.querySelector('#seasonFilter input[value="spring"]').click()`);
+    assert.deepEqual(await evaluate('filteredProducts.map(product => product.pid)'), ['5480', '6102']);
+    await evaluate(`query='fragrance 471';renderCatalog()`);
+    assert.deepEqual(await evaluate('filteredProducts.map(product => product.pid)'), ['6102']);
+    await click('[data-clear-group="pill"]');
+    assert(await evaluate('activeFilter === "all" && activeSeasons.has("spring") && selected.length === 4'));
+    await click('#clearAllFilters');
     // Individual active tags, unknown-label fallback, no-result accord search, XSS escaping.
     await evaluate(`activeAccords.add('mystery accord');renderCatalog();document.querySelector('[data-clear-group="accord"]').click()`);
     assert(await evaluate('activeAccords.size===0 && filteredProducts.length===498'));

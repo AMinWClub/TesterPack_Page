@@ -1,6 +1,6 @@
 # Pack Matcher v1.2 and live allocation
 
-Run the existing server, open `/catalog-v2`, and complete the six-question controlled-random form to preview a full ten-perfume pack. Its JSON export includes raw answers, the mapping fingerprint, ranked packs and individual scores for the chosen pack. This preview skips inventory validation and persistence. Live Flow v2 uses the same scoring with the order's saved profile and checks current inventory before allocating its share of the pack.
+Run the existing server and open `/catalog-v2` to try the six-question form, pack allocation, and manual catalog. The preview checks inventory and keeps selections in memory. Developers can call the separate read-only `POST /api/tester/preview/match` endpoint for the full ten-perfume match, ranking, mapping fingerprint, and scores.
 
 ## Data
 `data/tester_packs.json` is the versioned inventory of 28 packs, with gender, group label and 280 source slots. Preview and live requests share the 60-second process-local cache over the targeted `fragrantica_products` query. String PID takes precedence over its numeric representation. Missing eligible core features return a retryable 503. Preview scores are null when an item's active scoring fields are all missing. Partially known perfumes retain neutral imputation in the score.
@@ -70,4 +70,4 @@ events. Recoverable errors use WARNING and unexpected failures use ERROR.
 `python -m unittest tests.test_pack_matching tests.test_pack_allocation tests.test_catalog_preview tests.test_questionnaire_mapping -v`
 `node --check frontend/catalog-preview.js`
 
-With the live DB, verify `/catalog-v2` returns the 10 perfumes, gender filter, download, and retry on temporary DB failure. The original manual catalog still works separately.
+With a test DB, verify that `/catalog-v2` allocates its configured share, hides those items and aliases in the manual catalog, and offers a retry on stock failure. Use the diagnostic endpoint to inspect the full ten-perfume result.

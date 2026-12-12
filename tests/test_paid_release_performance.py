@@ -30,10 +30,10 @@ class PaidReleasePerformanceTests(unittest.IsolatedAsyncioTestCase):
             now = (await db.command("hello"))["localTime"]
             rows = []
             for i in range(20000):
-                paid = now - timedelta(minutes=45) if i < 1000 else now - timedelta(minutes=10)
+                paid = now - timedelta(minutes=75) if i < 1000 else now - timedelta(minutes=10)
                 doc = {"_id": i, "state": "pending", "date_paid": paid}
                 if i >= 100:
-                    doc[PAID_FIELD] = paid + timedelta(minutes=40)
+                    doc[PAID_FIELD] = paid + timedelta(minutes=70)
                 rows.append(doc)
             await orders.insert_many(rows)
             pipelines = {

@@ -315,6 +315,7 @@ $('productGrid').addEventListener('tester:product-added', event => {
 const reviewDialog = $('packReviewDialog');
 const reviewContents = $('packReviewContents');
 const reviewCards = $('packReviewCards');
+const reviewLiner = pack.querySelector('.pack-review-liner');
 const reviewBack = $('closePackReview');
 const reviewDoor = 'rotateY(-110deg)';
 const packHome = pack.parentNode;
@@ -339,13 +340,13 @@ function layoutPackReview(review) {
   position(box);
   review.box = box;
   if (review.status === 'open') {
-    const tray = pack.querySelector('.pack-tray-rim').getBoundingClientRect();
-    const padding = Math.max(10, Math.min(22, width * .052));
-    const trayHeight = tray.height - 2 * padding;
+    const liner = reviewLiner.getBoundingClientRect();
+    const padding = 5;
+    const trayHeight = liner.height - 2 * padding;
     Object.assign(reviewContents.style, {
-      top: `${tray.top + padding}px`,
-      left: `${tray.left + padding}px`,
-      width: `${tray.width - 2 * padding}px`,
+      top: `${liner.top + padding}px`,
+      left: `${liner.left + padding}px`,
+      width: `${liner.width - 2 * padding}px`,
       height: `${trayHeight}px`,
     });
     reviewContents.style.setProperty('--review-tray-height', `${trayHeight}px`);
@@ -466,7 +467,6 @@ reviewCards.addEventListener('click', event => {
   let questions = JSON.parse(byId('previewQuestions').textContent);
   const answers = new Map();
   let step = 0;
-  let matchResult = null;
   const panel = byId('questionPanel');
   const questionStack = byId('questionStack');
   const stageTitle = byId('stageTitle');
@@ -480,11 +480,10 @@ reviewCards.addEventListener('click', event => {
   const drawerButton = byId('openDrawer');
   const remainingLabel = byId('mobileRemaining');
   const reviewSubmit = byId('submitPackReview');
-  const reviewStatus = byId('packReviewStatus');
   const matchingPanel = byId('matchingPanel');
   const matchingStatus = byId('matchingStatus');
+  const matchingProgress = byId('matchingProgress');
   const retryMatcher = byId('retryMatcher');
-  let reviewConfirmed = false;
   let uiStage = null;
   let transitioning = false;
   let renderedRevision;
@@ -495,16 +494,13 @@ reviewCards.addEventListener('click', event => {
     drawerButton.classList.toggle('is-complete', complete);
     remainingLabel.hidden = complete;
     if (complete) remainingLabel.textContent = '';
-    if (!complete) reviewConfirmed = false;
     reviewSubmit.disabled = !complete || (production
       ? submitBusy || flowBusy || contextBusy || !['pending', 'uncertain'].includes(selectionState)
         || questionnaireSelection?.flow_stage !== 'confirmation'
-      : reviewConfirmed);
+      : selectionState !== 'preview');
     if (production) {
       reviewSubmit.textContent = submitBusy ? 'در حال ثبت…' : selectionState === 'uncertain' ? 'بررسی و ثبت دوباره' : 'ثبت انتخاب‌ها';
       reviewBack.disabled = submitBusy;
-    } else {
-      reviewStatus.textContent = reviewConfirmed ? 'انتخاب‌ها در این پیش‌نمایش تأیید شد.' : '';
     }
   }
   new MutationObserver(syncSelectionControls).observe(selectionProgress, {attributes:true, attributeFilter:['aria-valuenow']});
@@ -515,9 +511,13 @@ reviewCards.addEventListener('click', event => {
       void submitSelection();
       return;
     }
-    reviewConfirmed = true;
-    syncSelectionControls();
-    reviewBack.focus({preventScroll:true});
+    renderSubmittedList(selected.map(pid => getProduct(pid).name));
+    selectionState = 'submitted';
+    byId('submittedTitle').textContent = 'انتخاب‌ها در پیش‌نمایش تأیید شد.';
+    byId('submittedDescription').textContent = `${fa(selected.length)} عطر خودت رو انتخاب کردی.`;
+    byId('submittedSelection').querySelector('.selection-locked-note').hidden = true;
+    updateSelectionPage();
+    hideWorkspace();
   });
 
   function showCatalog() {
@@ -594,14 +594,33 @@ reviewCards.addEventListener('click', event => {
     matchingStatus.textContent = message;
   }
 
+  function prepareMatching() {
+    selectionIntro.hidden = matchingPanel.hidden = true;
+    questionStack.hidden = stageHeading.hidden = false;
+    questionStack.inert = true;
+    questionStack.setAttribute('aria-busy', 'true');
+    matchingProgress.textContent = 'در حال آماده‌سازی پک…';
+    panel.querySelector('.preview-next').textContent = matchingProgress.textContent;
+  }
+
+  function finishMatching() {
+    questionStack.removeAttribute('aria-busy');
+    matchingProgress.textContent = '';
+    panel.querySelector('.preview-next').textContent = step === questions.length - 1 ? 'ثبت پاسخ‌ها' : 'سؤال بعدی';
+  }
+
+  function hideWorkspace() {
+    if (packReview) restorePackReview(packReview);
+    intro.hidden = workspace.hidden = matchingPanel.hidden = catalog.hidden = pack.hidden = true;
+    byId('previewDock').hidden = true;
+    if (selectionState === 'submitted') byId('submittedTitle').focus({preventScroll:true});
+  }
+
   function syncProduction() {
     const active = ['pending', 'submitting', 'uncertain'].includes(selectionState);
     if (!active || !questionnaireSelection) {
       syncSelectionControls();
-      if (packReview) restorePackReview(packReview);
-      intro.hidden = workspace.hidden = matchingPanel.hidden = catalog.hidden = pack.hidden = true;
-      byId('previewDock').hidden = true;
-      if (selectionState === 'submitted') byId('submittedTitle').focus({preventScroll:true});
+      hideWorkspace();
       return;
     }
     pack.hidden = false;
@@ -634,6 +653,11 @@ reviewCards.addEventListener('click', event => {
       questionStack.inert = flowBusy || contextBusy;
       stageHeading.hidden = false;
       if (!answers.size && phase === 'intro') {
+        const matcherCount = questionnaireSelection.matcher_count;
+        byId('introMatcherHint').hidden = matcherCount === 0;
+        byId('introMatcherCount').textContent = fa(matcherCount);
+        byId('introCustomerCount').textContent = fa(capacity);
+        byId('introCustomerUnit').textContent = matcherCount ? 'تاشو' : 'عطر رو';
         intro.hidden = false;
         intro.inert = false;
         document.body.classList.remove('started');
@@ -660,6 +684,7 @@ reviewCards.addEventListener('click', event => {
   }
 
   async function handoff() {
+    matchingPanel.hidden = true;
     try {
       await packQuestionPaper(questionStack.querySelector('.question-paper'));
     } catch (error) {
@@ -668,9 +693,9 @@ reviewCards.addEventListener('click', event => {
     if (production && selectionState !== 'pending') return;
     uiStage = 'handoff';
     questionStack.hidden = true;
-    questionStack.removeAttribute('aria-busy');
     stageHeading.hidden = true;
     byId('previewQuizHint').hidden = true;
+    byId('selectionIntroTitle').textContent = `حالا وقتشه ${fa(capacity)} تا از عطرهای پکت رو خودت انتخاب کنی`;
     selectionIntro.hidden = false;
     align();
     byId('selectionIntroTitle').focus({preventScroll:true});
@@ -715,10 +740,7 @@ reviewCards.addEventListener('click', event => {
   async function completeProduction(retrying) {
     if (flowBusy || contextBusy || selectionState !== 'pending') return;
     flowBusy = transitioning = true;
-    questionStack.inert = true;
-    questionStack.setAttribute('aria-busy', 'true');
-    showMatching('در حال بررسی سلیقهٔ تو و انتخاب رایحه‌ها…');
-    byId('matchingTitle').focus({preventScroll:true});
+    prepareMatching();
     let failure;
     try {
       const action = retrying ? 'match' : 'questionnaire/complete';
@@ -728,15 +750,11 @@ reviewCards.addEventListener('click', event => {
       await recoverFlowContext();
     } finally {
       flowBusy = false;
-      matchingPanel.hidden = true;
-      questionStack.removeAttribute('aria-busy');
+      finishMatching();
     }
     const stage = questionnaireSelection?.flow_stage;
     try {
       if (selectionState === 'pending' && ['customer_selection', 'confirmation'].includes(stage)) {
-        byId('selectionIntroTitle').textContent = `حالا وقتشه ${fa(capacity)} تا از عطرهای پکت رو خودت انتخاب کنی`;
-        continueButton.firstChild.textContent = 'ادامه ';
-        questionStack.hidden = false;
         await handoff();
       }
     } finally {
@@ -759,29 +777,32 @@ reviewCards.addEventListener('click', event => {
   function element(tag, className, text) {
     const node = document.createElement(tag); if(className)node.className=className; if(text!==undefined)node.textContent=text; return node;
   }
-  function showMatch(result) {
-    matchResult = result;
-    const target = byId('packMatchResult');
-    const heading = element('h3', '', `${result.pack_id} — ${result.olfactory_group_fa}`);
-    const detail = element('p', 'pack-match-note', result.fallback
-      ? 'شناخت کافی برای تطبیق دقیق به دست نیامد؛ یک پک از جامعه انتخابی تو پیشنهاد شد.'
-      : 'این ده رایحه برای تجربه و کشف سلیقه تو پیشنهاد شده‌اند.');
-    const list = element('ol', 'pack-match-list');
-    for (const perfume of result.perfumes) {
-      list.append(element('li', '', perfume.name_fa || perfume.name));
-    }
-    target.replaceChildren(heading, detail, list);
-  }
 
-  byId('downloadMatch').addEventListener('click', () => {
-    if (!matchResult) return;
-    const blob = new Blob([JSON.stringify(matchResult, null, 2)], {type:'application/json'});
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url; anchor.download = `tester-match-${matchResult.pack_id}.json`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  });
+  async function completePreview() {
+    if (flowBusy || answers.size !== questions.length) return;
+    flowBusy = true;
+    prepareMatching();
+    let failure;
+    try {
+      const {selected_pids, excluded_alias_pids} = await apiJson('/api/tester/preview/allocation', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({question_ids:questions.map(q => q.question_id), answers:Object.fromEntries(answers)}),
+      });
+      setCatalogExclusions([...selected_pids, ...excluded_alias_pids]);
+      renderCatalog();
+    } catch (error) {
+      failure = error;
+    } finally {
+      flowBusy = false;
+      finishMatching();
+    }
+    if (failure) {
+      showMatching(failure.code ? failure.message : 'آماده‌سازی پک کامل نشد. دوباره تلاش کن.');
+      retryMatcher.focus({preventScroll:true});
+      return;
+    }
+    await handoff();
+  }
 
   function showQuestion(focus=false) {
     const question = questions[step];
@@ -818,32 +839,8 @@ reviewCards.addEventListener('click', event => {
       if(questionStack.inert || !answers.has(question.question_id))return;
       if(step<questions.length-1){step++;showQuestion(true);return;}
       if(answers.size!==questions.length)return;
-      if (production) {
-        await completeProduction(false);
-        return;
-      }
-      questionStack.inert=true;
-      questionStack.setAttribute('aria-busy','true');
-      next.textContent = 'در حال بررسی…';
-      try {
-        const response = await fetch('/api/tester/preview/match', {
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({question_ids:questions.map(q=>q.question_id), answers:Object.fromEntries(answers)})
-        });
-        if (!response.ok) throw new Error('Match request failed');
-        const result = await response.json();
-        if (!result.pack_id || !Array.isArray(result.perfumes) || result.perfumes.length !== 10)
-          throw new Error('Invalid match result');
-        showMatch(result);
-      } catch (error) {
-        questionStack.inert=false;
-        questionStack.removeAttribute('aria-busy');
-        next.textContent='تلاش دوباره';
-        questionError('دریافت نتیجه ممکن نشد. پاسخ‌های تو حفظ شده‌اند؛ دوباره تلاش کن.');
-        next.focus();
-        return;
-      }
-      await handoff();
+      if (production) await completeProduction(false);
+      else await completePreview();
     });
     actions.append(back,next);panel.replaceChildren(title,options,actions);
     if(focus){title.focus({preventScroll:true});title.scrollIntoView({block:'nearest'});}
@@ -853,6 +850,7 @@ reviewCards.addEventListener('click', event => {
     document.addEventListener('tester:selection-state', syncProduction);
     syncProduction();
   } else {
+    retryMatcher.addEventListener('click', completePreview);
     showQuestion();
   }
 }

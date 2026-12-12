@@ -21,6 +21,18 @@ const activeAccords = new Set();
 let accordLabels = {};
 let accordOptions = [];
 const SEASON_LABELS = { spring: 'بهار', summer: 'تابستان', autumn: 'پاییز', winter: 'زمستان' };
+// Eligible, non-miniature products from the Sorrad categories, in storefront order.
+const CATALOG_COLLECTIONS = new Map([
+  ['charmer', {label: 'اغواگر', pids: new Set([
+    '6085', '6409', '7263', '4380', '5257', '5811', '4406', '5805', '5042', '7691',
+  ])}],
+  ['wealth', {label: 'ثروت', pids: new Set([
+    '5480', '7272', '5496', '7575', '6201', '6102', '5092', '7563', '4425', '6046', '5860', '6839',
+  ])}],
+  ['long-lasting', {label: 'ماندگارترین', pids: new Set([
+    '6072', '5480', '7292', '6185', '6102', '7634', '6114', '6389', '7768', '7301', '6183',
+  ])}],
+]);
 let query = '';
 let toastTimer;
 let lastFocus = null;
@@ -203,13 +215,14 @@ function renderCatalog(reset = true) {
   const normalized = normalizeSearch(query);
   const compact = normalized.replaceAll(' ', '');
   const tokens = normalized.split(' ').filter(Boolean);
+  const filterPids = activeFilter === 'forYou' ? recommendedPidSet : CATALOG_COLLECTIONS.get(activeFilter)?.pids;
   filteredProducts = catalogProducts().filter(p => (activeFilter === 'all'
-    || (activeFilter === 'forYou' ? recommendedPidSet.has(p.pid) : p.genderGroup === activeFilter))
+    || (filterPids ? filterPids.has(p.pid) : p.genderGroup === activeFilter))
     && (!activeSeasons.size || p.seasonKeys.some(key => activeSeasons.has(key)))
     && (!activeAccords.size || p.accordKeys.some(key => activeAccords.has(key)))
     && (!normalized || tokens.every(token => p.searchText.includes(token)) || p.searchCompact.includes(compact)));
-  if (activeFilter === 'forYou') {
-    const rank = new Map(recommendedPids.map((pid, i) => [pid, i]));
+  if (filterPids) {
+    const rank = new Map(Array.from(filterPids, (pid, i) => [pid, i]));
     filteredProducts.sort((a, b) => rank.get(a.pid) - rank.get(b.pid));
   }
   $('#productGrid').innerHTML = '';
@@ -247,7 +260,10 @@ function renderSeasonOptions() {
 function renderActiveFilters() {
   const tags = [];
   if (query) tags.push(['query', '', `جست‌وجو: ${query}`]);
-  if (activeFilter !== 'all') tags.push(['gender', '', activeFilter === 'forYou' ? 'برای تو' : activeFilter]);
+  if (activeFilter !== 'all') {
+    const label = activeFilter === 'forYou' ? 'برای تو' : CATALOG_COLLECTIONS.get(activeFilter)?.label || activeFilter;
+    tags.push(['pill', '', label]);
+  }
   activeSeasons.forEach(key => tags.push(['season', key, SEASON_LABELS[key] || key]));
   activeAccords.forEach(key => tags.push(['accord', key, accordOptions.find(option => option.key === key)?.label || key]));
   $('#activeCatalogFilters').hidden = tags.length === 0;
@@ -659,6 +675,9 @@ $('#drawerContent').addEventListener('click', e => {
 });
 $('#searchInput').addEventListener('input', e => { query = e.target.value; renderCatalog(); });
 $('#clearSearch').addEventListener('click', () => { query = ''; $('#searchInput').value = ''; renderCatalog(); $('#searchInput').focus(); });
+for (const [key, {label}] of CATALOG_COLLECTIONS) {
+  $('#filters').insertAdjacentHTML('beforeend', `<button class="pill catalog-collection-pill" type="button" data-filter="${key}" aria-pressed="false"><span aria-hidden="true">✦</span> ${escapeHtml(label)}</button>`);
+}
 $('#filters').addEventListener('click', e => {
   const button = e.target.closest('[data-filter]');
   if (!button || (button.dataset.filter === 'forYou' && !recommendedPids.length)) return;
@@ -682,7 +701,7 @@ $('#activeFilterTags').addEventListener('click', e => {
   const button = e.target.closest('[data-clear-group]');
   if (!button) return;
   if (button.dataset.clearGroup === 'query') { query = ''; $('#searchInput').value = ''; }
-  if (button.dataset.clearGroup === 'gender') activeFilter = 'all';
+  if (button.dataset.clearGroup === 'pill') activeFilter = 'all';
   if (button.dataset.clearGroup === 'season') activeSeasons.delete(button.dataset.clearKey);
   if (button.dataset.clearGroup === 'accord') activeAccords.delete(button.dataset.clearKey);
   renderCatalog();
@@ -888,6 +907,18 @@ function updateSelectionPage() {
   if (isQuestionnaireSelection) document.dispatchEvent(new Event('tester:selection-state'));
 }
 
+function setCatalogExclusions(pids) {
+  const exclusions = new Set(pids);
+  if (exclusions.size === excludedCatalogPids.size && [...exclusions].every(fixedHas)) return;
+  excludedCatalogPids = exclusions;
+  if (catalogState === 'ready') refreshAccordOptions();
+}
+
+function renderSubmittedList(names) {
+  submittedNames = names;
+  $('#submittedList').innerHTML = names.map(name => `<li>${escapeHtml(name)}</li>`).join('');
+}
+
 function restoreFlowSelections(selection, total) {
   const {customer_count: capacity, matcher_count: matcherCount, status, flow_stage: stage} = selection;
   if (selection.flow_version !== 2 || !Number.isSafeInteger(capacity) || capacity < 1
@@ -898,12 +929,8 @@ function restoreFlowSelections(selection, total) {
       && (!Array.isArray(selection.questions) || !selection.questions.length)) throw new Error('Missing questionnaire');
   questionnaireSelection = selection;
   MAX_TESTERS = capacity;
-  const exclusions = new Set([...(selection.matcher?.selected_pids || []),
+  setCatalogExclusions([...(selection.matcher?.selected_pids || []),
     ...(selection.matcher?.excluded_alias_pids || [])]);
-  if (exclusions.size !== excludedCatalogPids.size || [...exclusions].some(pid => !fixedHas(pid))) {
-    excludedCatalogPids = exclusions;
-    if (catalogState === 'ready') refreshAccordOptions();
-  }
   if (status === 'submitted') {
     fixedPids = [];
     return;
@@ -962,10 +989,9 @@ function applySelectionContext(data) {
   submissionPids = null;
   if (status === 'submitted') {
     // The receipt uses immutable saved names, independent of later catalog stock.
-    submittedNames = receiptPids.map(pid => receiptNamesByPid.get(pid));
+    renderSubmittedList(receiptPids.map(pid => receiptNamesByPid.get(pid)));
     selected.splice(0, selected.length, ...receiptPids);
     receiptPids.forEach((pid, i) => productsByPid.set(pid, {pid, name: submittedNames[i]}));
-    $('#submittedList').innerHTML = submittedNames.map(name => `<li>${escapeHtml(name)}</li>`).join('');
   }
   if (['expired', 'awaiting_sms', 'review_required'].includes(selectionState)) closeSelectionOverlays();
   updateSelectionPage();

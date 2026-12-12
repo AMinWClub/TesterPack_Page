@@ -18,11 +18,11 @@
     rel="stylesheet" />
   <link rel="stylesheet" href="/frontend/styles.css?v=5" />
   <link rel="stylesheet" href="/frontend/perfume-details.css?v=3" />
-  <link rel="stylesheet" href="/frontend/catalog.css?v=6" />
+  <link rel="stylesheet" href="/frontend/catalog.css?v=7" />
   <link rel="stylesheet" href="/frontend/selection.css?v=6" />
-  <script src="/frontend/app.js?v=14" defer></script>
-  <link rel="stylesheet" href="/frontend/catalog-preview.css?v=25" />
-  <script src="/frontend/catalog-preview.js?v=18" defer></script>
+  <script src="/frontend/app.js?v=17" defer></script>
+  <link rel="stylesheet" href="/frontend/catalog-preview.css?v=30" />
+  <script src="/frontend/catalog-preview.js?v=22" defer></script>
 </head>
 <body class="catalog-preview" data-selection-mode="__SELECTION_MODE__">
   <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -70,17 +70,27 @@
   </svg>
 
 <div class="topline">چه حس و حالی می‌خوای؟ <span>✧</span> عطرش با سراد</div>
-<header class="site-header wrap"><img class="logo" src="/frontend/logo.webp" alt="SORRAD"><span class="secure-label"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>__LINK_LABEL__</span><button id="headerCount" type="button" hidden><span id="headerSelected">۰</span></button></header>
+<header class="site-header wrap">
+  <img class="logo" src="/frontend/logo.webp" alt="SORRAD">
+  <div class="selection-countdown" hidden>
+    <span><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><span class="countdown-caption">زمان باقی‌مانده</span></span>
+    <b dir="ltr" role="timer" aria-label="زمان باقی‌مانده"></b>
+  </div>
+  <span class="secure-label"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg>__LINK_LABEL__</span>
+  <button id="headerCount" type="button" hidden><span id="headerSelected">۰</span></button>
+</header>
 <main>
 <div class="order-state wrap" id="orderState" role="status" hidden></div>
 <section class="intro" id="intro" aria-labelledby="introTitle" __PREVIEW_ONLY__>
   <div class="intro-layout">
-    <h1 class="intro-title" id="introTitle">بیا پک تسترت رو با همدیگه بچینیم!</h1>
+    <div class="intro-copy">
+      <h1 class="intro-title" id="introTitle">بیا پک تسترت رو با همدیگه بچینیم!</h1>
+      <p class="intro-hint"><span id="introMatcherHint" __INTRO_MATCHER_HIDDEN__><span id="introMatcherCount">__MATCHER_COUNT_FA__</span> تاشو ما بر اساس سلیقه‌ات بهت می‌دیم و </span><span id="introCustomerCount">__CUSTOMER_COUNT_FA__</span> <span id="introCustomerUnit">__INTRO_CUSTOMER_UNIT__</span> خودت انتخاب کن.</p>
+    </div>
     <div class="intro-visual" aria-hidden="true">
       <div class="intro-slot" id="introSlot"></div>
     </div>
     <div class="intro-actions">
-      <p class="intro-hint"></p>
       <button class="start-btn" id="startButton" type="button">شروع کنیم <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
     </div>
   </div>
@@ -90,18 +100,15 @@
 <dl class="order-fields"><div class="order-field"><dt>سفارش‌دهنده</dt><dd id="orderCustomerName">—</dd></div><div class="order-field"><dt>شماره سفارش</dt><dd id="orderNumber" dir="ltr">—</dd></div><div class="order-field"><dt>شماره همراه</dt><dd id="orderPhone" dir="ltr">—</dd></div><div class="order-field"><dt id="previewOrderCountLabel">تعداد تستر</dt><dd><b class="gold-number" id="totalCount">__TOTAL_COUNT_FA__</b> رایحه</dd></div></dl><div id="orderFields" hidden></div></section>
 <div class="stage-heading"><h2 id="stageTitle" tabindex="-1">شناخت سلیقه‌ی تو</h2><span id="previewStageLabel">مرحله ۱ از ۲</span></div>
 <div class="paper-stack" id="questionStack"><section class="question-paper" aria-label="پرسش‌نامه"><div class="paper-header"><span id="questionCounter" aria-live="polite">سؤال ۱ از ۶</span><div class="question-progress" id="questionProgress" aria-label="پیشرفت پرسشنامه" role="progressbar" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0"><i></i><i></i><i></i><i></i><i></i><i></i></div></div><div class="question-panel" id="questionPanel"></div></section></div>
+<p class="sr-only" id="matchingProgress" role="status"></p>
 <section class="selection-intro" id="matchingPanel" aria-labelledby="matchingTitle" hidden>
   <h2 id="matchingTitle" tabindex="-1">انتخاب رایحه‌های متناسب با سلیقهٔ تو</h2>
   <p id="matchingStatus" role="status"></p>
   <button class="start-btn" id="retryMatcher" type="button">تلاش دوباره</button>
 </section>
 <section class="selection-intro" id="selectionIntro" aria-labelledby="selectionIntroTitle" hidden>
-  <h2 id="selectionIntroTitle" tabindex="-1">پک پیشنهادی تو</h2>
-  <div id="packMatchResult" class="pack-match-result" aria-live="polite" __PREVIEW_ONLY__></div>
-  <p class="pack-match-note" __PREVIEW_ONLY__>این نتیجه آزمایشی است و سفارشی ثبت نمی‌شود.</p>
-  <button id="downloadMatch" class="preview-back" type="button" __PREVIEW_ONLY__>دریافت نتیجه تست (JSON)</button>
-  <p class="pack-match-note" __PREVIEW_ONLY__>در صورت تمایل، کاتالوگ انتخاب دستی قبلی را هم آزمایش کن؛ این انتخاب‌ها مستقل از پک پیشنهادی هستند.</p>
-  <button class="start-btn" id="continueToCatalog" type="button">مشاهده کاتالوگ <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+  <h2 id="selectionIntroTitle" tabindex="-1">حالا وقتشه __CUSTOMER_COUNT_FA__ تا از عطرهای پکت رو خودت انتخاب کنی</h2>
+  <button class="start-btn" id="continueToCatalog" type="button">ادامه <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></button>
 </section>
 </section>
     <section class="wrap selection-notice" id="selectionNotice" aria-labelledby="selectionNoticeTitle" role="status" hidden>
@@ -116,7 +123,7 @@
     <section class="wrap selection-result" id="submittedSelection" aria-labelledby="submittedTitle" hidden>
       <div class="section-kicker"><span></span> YOUR DISCOVERY BOX</div>
       <h2 id="submittedTitle" tabindex="-1">انتخاب‌های شما با موفقیت ثبت شد.</h2>
-      <p><span data-tester-count>__CUSTOMER_COUNT_FA__</span> رایحهٔ انتخابی شما برای آماده‌سازی پک تستر ثبت شد. از همراهی شما با سراد سپاسگزاریم.</p>
+      <p id="submittedDescription"><span data-tester-count>__CUSTOMER_COUNT_FA__</span> رایحهٔ انتخابی شما برای آماده‌سازی پک تستر ثبت شد. از همراهی شما با سراد سپاسگزاریم.</p>
       <ol class="submitted-list" id="submittedList"></ol>
       <p class="selection-locked-note">این انتخاب‌ها نهایی شده‌اند و امکان ویرایش یا ثبت دوباره ندارند.</p>
     </section>
@@ -148,7 +155,7 @@
           </div>
           <div class="finder-lower">
             <div class="catalog-filter-groups">
-            <div class="filter-pills" id="filters" role="group" aria-label="فیلتر جنسیت عطر">
+            <div class="filter-pills" id="filters" role="group" aria-label="فیلترهای کاتالوگ">
               <button class="pill is-active" type="button" data-filter="all" aria-pressed="true">همه عطرها</button>
               <button class="pill" type="button" data-filter="زنانه" aria-pressed="false">زنانه</button>
               <button class="pill" type="button" data-filter="مردانه" aria-pressed="false">مردانه</button>
@@ -265,6 +272,7 @@
       <span class="pack-tray-floor"></span>
       <span class="pack-tray-rim"></span>
       <span class="pack-insert" id="packInsert"></span>
+      <span class="pack-review-liner"></span>
       <span class="pack-door" id="packDoor">
         <span class="pack-face pack-door-out"></span>
         <span class="pack-face pack-door-in"></span>
