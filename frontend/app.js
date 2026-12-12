@@ -265,18 +265,17 @@ function resetCatalogFilters() {
   renderSeasonOptions(); renderAccordOptions(); renderActiveFilters(); renderCatalog();
 }
 
-function selectedRowTemplate(item, fixed = false) {
+function selectedRowTemplate(item) {
   return `<div class="selected-item">
     <div class="selected-thumb">${productImage(item)}</div>
-    <div class="selected-info"><strong>${escapeHtml(displayName(item))}</strong><span dir="auto">${fixed ? 'پیشنهاد سراد' : escapeHtml(item.brand || 'برند نامشخص')}</span></div>
-    ${fixed ? '' : `<button type="button" class="remove-selected" data-remove="${escapeHtml(item.pid)}" ${canEditSelection() ? '' : 'disabled'} aria-label="حذف ${escapeHtml(item.name)} از انتخاب‌ها"><svg class="ico"><use href="#i-x"/></svg></button>`}
+    <div class="selected-info"><strong>${escapeHtml(displayName(item))}</strong><span dir="auto">${escapeHtml(item.brand || 'برند نامشخص')}</span></div>
+    <button type="button" class="remove-selected" data-remove="${escapeHtml(item.pid)}" ${canEditSelection() ? '' : 'disabled'} aria-label="حذف ${escapeHtml(item.name)} از انتخاب‌ها"><svg class="ico"><use href="#i-x"/></svg></button>
   </div>`;
 }
 
 function selectedListTemplate() {
-  if (!selected.length && !fixedPids.length) return `<div class="selection-empty"><div class="selection-empty-icon"><svg class="ico"><use href="#i-bag"/></svg></div><strong>هنوز عطری انتخاب نکردی!</strong><p>عطرهایی که دوست داری رو از گرید به جعبه‌ات اضافه کن.</p></div>`;
-  return fixedPids.map(id => selectedRowTemplate(getProduct(id), true)).concat(
-    selected.map(id => selectedRowTemplate(getProduct(id)))).join('');
+  if (!selected.length) return `<div class="selection-empty"><div class="selection-empty-icon"><svg class="ico"><use href="#i-bag"/></svg></div><strong>هنوز عطری انتخاب نکردی!</strong><p>عطرهایی که دوست داری رو از گرید به جعبه‌ات اضافه کن.</p></div>`;
+  return selected.map(id => selectedRowTemplate(getProduct(id))).join('');
 }
 
 function renderSelection() {
@@ -935,6 +934,17 @@ function applySelectionContext(data) {
         && pid.length <= 128 && !/[\x00-\x1f]/.test(pid))
       || new Set(data.selection.selected_pids).size !== data.selection.selected_pids.length
       || data.order.tester_count !== data.selection.selected_pids.length)) throw new Error('Invalid receipt');
+  let receiptPids;
+  let receiptNamesByPid;
+  if (status === 'submitted') {
+    const {selected_pids: pids, selected_names: names, customer_count, selection_breakdown} = data.selection;
+    receiptNamesByPid = new Map(pids.map((pid, i) => [pid, names[i]]));
+    receiptPids = isQuestionnaireSelection ? selection_breakdown?.customer_pids : pids;
+    if (isQuestionnaireSelection && (!Array.isArray(receiptPids) || receiptPids.length !== customer_count
+        || new Set(receiptPids).size !== receiptPids.length || !receiptPids.every(pid => receiptNamesByPid.has(pid)))) {
+      throw new Error('Invalid customer receipt');
+    }
+  }
   if (status === 'pending' && data.order.tester_count > 498) throw new Error('Invalid capacity');
   $('#orderCustomerName').textContent = data.order.customer_name;
   $('#orderNumber').textContent = data.order.id;
@@ -944,16 +954,17 @@ function applySelectionContext(data) {
   if (availability === 'active' && (!Number.isFinite(data.selection.remaining_seconds) || data.selection.remaining_seconds <= 0)) throw new Error('Invalid window');
   if (isQuestionnaireSelection) restoreFlowSelections(data.selection, data.order.tester_count);
   else if (status !== 'submitted') MAX_TESTERS = data.order.tester_count;
-  $$('[data-tester-count]').forEach(node => { node.textContent = farsiNumber(data.order.tester_count); });
+  const displayCount = isQuestionnaireSelection ? MAX_TESTERS : data.order.tester_count;
+  $$('[data-tester-count]').forEach(node => { node.textContent = farsiNumber(displayCount); });
   selectionDeadline = performance.now() + Math.max(0, (data.selection.remaining_seconds || 0) * 1000 - (data.requestDurationMs || 0));
   selectionState = status === 'submitted' ? 'submitted' : availability === 'active' ? 'pending' : availability;
   $('#selectionNoticeSupport').hidden = !data.selection.requires_support;
   submissionPids = null;
   if (status === 'submitted') {
-    submittedNames = [...data.selection.selected_names];
-    selected.splice(0, selected.length, ...data.selection.selected_pids);
     // The receipt uses immutable saved names, independent of later catalog stock.
-    data.selection.selected_pids.forEach((pid, i) => productsByPid.set(pid, { pid, name: submittedNames[i] }));
+    submittedNames = receiptPids.map(pid => receiptNamesByPid.get(pid));
+    selected.splice(0, selected.length, ...receiptPids);
+    receiptPids.forEach((pid, i) => productsByPid.set(pid, {pid, name: submittedNames[i]}));
     $('#submittedList').innerHTML = submittedNames.map(name => `<li>${escapeHtml(name)}</li>`).join('');
   }
   if (['expired', 'awaiting_sms', 'review_required'].includes(selectionState)) closeSelectionOverlays();

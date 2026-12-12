@@ -108,6 +108,7 @@ async function main() {
       assert(await evaluate('!intro.hidden && document.querySelector("#downloadMatch").hidden'));
       await click('#startButton');
       await ready('!document.querySelector("#workspace").inert');
+      assert(await evaluate('document.querySelector("#totalCount").textContent === farsiNumber(3)'));
       const firstTitle = await evaluate('document.querySelector("#previewQuestionTitle").textContent');
       await click(firstAnswer);
       await ready('questionnaireSelection.questionnaire.revision === 1 && !flowBusy');
@@ -194,6 +195,12 @@ async function main() {
       }
       await evaluate('toggleProduct(fixedPids[0])');
       assert.equal(await evaluate('selected.length'), 0);
+      await click('#pack');
+      await ready('document.querySelector("#packReviewDialog").open && !document.querySelector("#packReviewContents").hidden');
+      assert(await evaluate('document.querySelector("#packReviewCards #selectedList .selection-empty") !== null'));
+      assert.equal(await evaluate('document.querySelectorAll("#packReviewCards #selectedList .selected-item").length'), 0);
+      await click('#closePackReview');
+      await ready('!document.querySelector("#packReviewDialog").open');
       await click('.product-button:not(:disabled)[aria-pressed="false"]');
       await ready('!flowBusy && selected.length === 1');
       const draft = await evaluate('selected[0]');
@@ -209,20 +216,28 @@ async function main() {
       await ready('document.querySelector("#openDrawer").textContent === "مشاهده و ثبت"');
       await click('#pack');
       await ready('document.querySelector("#packReviewDialog").open && !document.querySelector("#packReviewContents").hidden');
-      assert.equal(await evaluate('document.querySelectorAll("#packReviewCards #selectedList .selected-item").length'), 6);
-      assert.equal(await evaluate('document.querySelectorAll("#packReviewCards [data-remove]").length'), 3);
-      const fixedNames = await evaluate('fixedPids.map(id => getProduct(id).name)');
+      const customerPids = await evaluate('selected');
+      const savedCustomerNames = await evaluate('questionnaireSelection.customer.selected_names');
+      const manualDisplayNames = await evaluate('selected.map(pid => displayName(getProduct(pid)))');
       const reviewNames = await evaluate('[...document.querySelectorAll("#packReviewCards #selectedList .selected-info strong")].map(node => node.textContent)');
-      assert.deepEqual(reviewNames.slice(0, 3), fixedNames);
+      assert.deepEqual(reviewNames, manualDisplayNames);
+      assert.equal(await evaluate('document.querySelectorAll("#packReviewCards [data-remove]").length'), 3);
+      assert(await evaluate('document.querySelector("#progressTrack").getAttribute("aria-valuenow") === "3" && document.querySelector("#progressTrack").getAttribute("aria-valuemax") === "3"'));
       assert(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
       await click('#submitPackReview');
       await ready('selectionState === "submitted" && !document.querySelector("#packReviewDialog").open');
       const receipt = await evaluate('[...document.querySelectorAll("#submittedList li")].map(node => node.textContent)');
-      assert.equal(receipt.length, 6);
-      assert.deepEqual(receipt.slice(0, 3), fixedNames);
+      assert.deepEqual(receipt, savedCustomerNames);
+      assert.deepEqual(await evaluate('questionnaireSelection.selected_pids'), [...fixed, ...customerPids]);
+      assert.deepEqual(await evaluate('questionnaireSelection.selection_breakdown.customer_pids'), customerPids);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll("#modalSelected li")].map(node => node.textContent)'), receipt);
+      assert(await evaluate('document.querySelector("#modalDescription").textContent.startsWith(farsiNumber(3))'));
+      assert(await evaluate('document.querySelector("#submittedSelection [data-tester-count]").textContent === farsiNumber(3)'));
       await reload();
       await ready('selectionState === "submitted"');
+      assert.equal(await evaluate('PERFUMES.length'), 0);
       assert.deepEqual(await evaluate('[...document.querySelectorAll("#submittedList li")].map(node => node.textContent)'), receipt);
+      assert(await evaluate('document.querySelector("#submittedSelection [data-tester-count]").textContent === farsiNumber(3)'));
       if (retryInventory) setStock(true);
     }
 
@@ -245,7 +260,7 @@ async function main() {
     await ready('catalogState === "ready" && document.body.classList.contains("is-catalog")');
     assert.deepEqual(await search('Canonical Alias Fixture'), ['7608']);
     assert.deepEqual(exceptions, []);
-    console.log('PASS: Flow v2 mobile and desktop, stock retry, fixed and alias catalog exclusions across search, filters, pagination and refresh, pack review, combined receipt and independent preview.');
+    console.log('PASS: Flow v2 mobile and desktop, stock retry, catalog exclusions, manual-only review and refreshed receipt, combined submission and independent preview.');
   } finally {
     socket?.close();
     browser.kill();

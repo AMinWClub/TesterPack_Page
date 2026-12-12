@@ -606,7 +606,8 @@ reviewCards.addEventListener('click', event => {
     }
     pack.hidden = false;
     capacity = questionnaireSelection.customer_count;
-    byId('previewSelectionCount').querySelector('[data-tester-count]').textContent = fa(capacity);
+    byId('previewOrderCountLabel').textContent = 'تعداد تستر قابل انتخاب';
+    byId('totalCount').textContent = fa(capacity);
     syncSelectionControls();
     const stage = questionnaireSelection.flow_stage;
     if (transitioning) return;
@@ -632,7 +633,6 @@ reviewCards.addEventListener('click', event => {
       questionStack.hidden = false;
       questionStack.inert = flowBusy || contextBusy;
       stageHeading.hidden = false;
-      byId('totalCount').textContent = fa(capacity + questionnaireSelection.matcher_count);
       if (!answers.size && phase === 'intro') {
         intro.hidden = false;
         intro.inert = false;

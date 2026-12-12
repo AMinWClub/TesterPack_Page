@@ -92,11 +92,24 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         saved = await self.selection()
         self.assertEqual(saved['selected_pids'], pids + ['4','5','6'])
         self.assertEqual(saved['selection_breakdown'], {'matcher_pids': pids, 'customer_pids': ['4','5','6']})
+        self.assertEqual(saved['matcher'], matcher)
         after = await self.stored_order()
-        self.assertEqual(after['recommended_products'], matcher['selected_names'] + [p['name'] for p in self.rows[3:6]])
+        combined_names = matcher['selected_names'] + [p['name'] for p in self.rows[3:6]]
+        self.assertEqual(saved['selected_names'], combined_names)
+        self.assertEqual(after['recommended_products'], combined_names)
         self.assertEqual(set(after) - set(before), {'recommended_products', service.ORDER_MARKER, service.ORDER_WRITTEN_AT})
         self.assertEqual((after['state'], after['tester_gender']), ('not_seen', 'تستر انتخابی'))
         self.assertEqual((await self.call('submit', pids=['4','5','6']))[0], 200)
+        self.assertEqual(await self.stored_order(), after)
+        await self.db.products_api.update_many({'pid': {'$in': [*pids, 4, 5, 6]}}, {
+            '$set': {'variations.a.in_stock': False, 'name': 'Changed after submission'},
+        })
+        status, context, _ = await self.call()
+        self.assertEqual(status, 200)
+        receipt = context['selection']
+        self.assertEqual(receipt['selection_breakdown'], saved['selection_breakdown'])
+        self.assertEqual(receipt['selected_pids'], saved['selected_pids'])
+        self.assertEqual(receipt['selected_names'], combined_names)
         self.assertEqual(await self.stored_order(), after)
 
     async def test_recovers_abandoned_matching_lease(self):

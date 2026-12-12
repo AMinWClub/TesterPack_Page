@@ -83,10 +83,11 @@ response is unchanged for v1; for v2 the `selection` object additionally contain
 `flow_version`, `flow_stage`, `flow_revision`, split capacities, and saved
 questionnaire/matcher/customer data as applicable. An active v2 context includes
 `questions` with the assigned definitions and options. The UI restores those
-questions, saved answers, and the customer draft from context. Matcher items appear
-as fixed cards inside the pack. Stage 2 excludes those items and their known
-alias PIDs from the catalog. The backend enforces the same exclusion on drafts and
-submission. The customer counter uses only the manual capacity.
+questions, saved answers, and the customer draft from context. Matcher allocates
+its share for the final order. Stage 2 excludes those items and
+their known alias PIDs from the catalog. The backend enforces the same exclusion
+on drafts and submission. The review, confirmation, and selection counters show
+the customer's manual selections and capacity.
 
 | Endpoint | Body (in addition to `token`) | Behavior |
 |---|---|---|
@@ -119,12 +120,10 @@ answer revision, original and allocated pack IDs, allocated pack score, fallback
 reasons, signal and group counts, actual PIDs, source slots, substitutions, known
 alias PIDs, names, and completion time. Full rankings and per-perfume scores are
 transient. The public matcher object contains status, selected PIDs and names,
-completion time, and canonical alias PIDs. Stage 2 builds its browseable catalog
+completion time, and canonical alias PIDs. Stage 2 builds its browsable catalog
 from products outside both PID lists before building filter options, search
-results, counts, or pages. The full product lookup still supports fixed cards in
-the pack review. Both halves appear in the final confirmation and receipt. The
-customer counter continues to use the manual capacity. The production selection
-logs are described in [PACK_MATCHER.md](PACK_MATCHER.md).
+results, counts, or pages. The production selection logs are described in
+[PACK_MATCHER.md](PACK_MATCHER.md).
 
 A 30-second MongoDB lease limits concurrent matching attempts. The committed
 write checks lease ownership, revisions, stage and deadline in the same selection
@@ -152,8 +151,11 @@ customer_pids}` in the same atomic intent write as the existing `selected_pids`,
 `selected_names`, and `expires_at`. The existing immutable submission/recovery
 logic writes the same combined array of exact product names to
 `preprocess_orders.recommended_products`, with the same existing release state,
-marker and timestamp fields. No new order fields. A successful v2 receipt sets
-`flow_stage=completed`. Repeated v2 submit requests compare the saved customer
+marker and timestamp fields. A successful v2 receipt sets `flow_stage=completed`.
+The success screen and refreshed receipt display only `selection_breakdown.customer_pids`.
+The browser matches each PID to its saved name in the combined `selected_pids` and
+`selected_names` arrays. The receipt is independent of current catalog names and
+stock. Repeated v2 submit requests compare the saved customer
 subset, not the full combined list. No draft, answer, or matcher result writes
 anything to the order. If the customer abandons the flow, the existing release
 logic applies and the original default tester type remains unchanged.
