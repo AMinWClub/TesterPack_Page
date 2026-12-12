@@ -832,12 +832,12 @@ Benchmark واقعی ۲۰٬۰۰۰ سفارش ایزوله: Queryهای Backfill 
 Daily sales reports are served by this application at `POST /googlesheetapi/` with the `X-API-Key` header. See [GOOGLESHEET_API.md](GOOGLESHEET_API.md) for configuration, Google Apps Script migration, and tests.
 
 
-## Tester questionnaire (Phase 1)
+## Tester questionnaire
 
-See [QUESTIONNAIRE.md](QUESTIONNAIRE.md) for the explicit import command, balanced allocation service, reporting and tests. See [QUESTIONNAIRE_FLOW.md](QUESTIONNAIRE_FLOW.md) for the staged backend, first-open tracking, per-answer saves, split selection and final submission. The existing manual flow remains the production default until the UI and real matcher are ready.
+See [QUESTIONNAIRE.md](QUESTIONNAIRE.md) for bank import and assignments. [QUESTIONNAIRE_FLOW.md](QUESTIONNAIRE_FLOW.md) covers Flow v2 activation, the manual catalog and final submission. [PACK_MATCHER.md](PACK_MATCHER.md) documents ranked fallback and production logging. `TESTER_SELECTION_FLOW_VERSION=1` is the production default.
 
 ### Catalog UI v04 (isolated preview)
 
 Open `/catalog-v2` after starting the application to try the new pack animation,
-random six-question form, and real read-only catalog. The current root page and
-customer token flow remain unchanged. See [CATALOG_PREVIEW_V04.md](CATALOG_PREVIEW_V04.md).
+random six-question form, and real read-only catalog. The preview runs independently
+of the production token flow. See [CATALOG_PREVIEW_V04.md](CATALOG_PREVIEW_V04.md).

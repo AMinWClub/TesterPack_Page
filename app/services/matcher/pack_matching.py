@@ -9,6 +9,7 @@ import math
 from app.services.questionnaire.bank import fingerprint
 
 VERSION = "pack-matcher-v1.2"
+TIE_TOLERANCE = 1e-9
 DIRECT_NEGATIVE_PRIORITY = 2.0
 PACK_PATH = Path(__file__).resolve().parents[3] / "data" / "tester_packs.json"
 BANDS = {"core": 4, "near": 2, "medium": 2, "far": 2}
@@ -215,6 +216,13 @@ def pack_score(scores):
     return .6 * sum(ranked[:2])/2 + .4 * sum(ranked)/4
 
 
+def same_pack_rank(first, second):
+    score, longevity = first
+    other_score, other_longevity = second
+    return (abs((score or 0) - (other_score or 0)) < TIE_TOLERANCE
+            and abs(longevity - other_longevity) < TIE_TOLERANCE)
+
+
 def match(profile, pack_data, fragrance_features, *, rng=None, include_scores=False):
     rng = rng or SystemRandom()
     allowed = profile["filters"]["allowed_pack_genders"]
@@ -237,7 +245,7 @@ def match(profile, pack_data, fragrance_features, *, rng=None, include_scores=Fa
         ranked.append((p, score, tie))
     ranked.sort(key=lambda r: (-(r[1] or 0), -r[2], r[0]["pack_id"]))
     best = ranked[0]
-    ties = [r for r in ranked if abs((r[1] or 0)-(best[1] or 0)) < 1e-9 and abs(r[2]-best[2]) < 1e-9]
+    ties = [r for r in ranked if same_pack_rank(r[1:], best[1:])]
     selected, score, _ = rng.choice(ties)
     fallback = not groups
 

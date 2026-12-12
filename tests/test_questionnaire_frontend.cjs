@@ -77,6 +77,12 @@ async function main() {
       }
     }
     const click = selector => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    const search = text => evaluate(`(() => {
+      const input = document.querySelector('#searchInput');
+      input.value = ${JSON.stringify(text)};
+      input.dispatchEvent(new Event('input'));
+      return filteredProducts.map(product => product.pid);
+    })()`);
     const navigate = async pathname => {
       await send('Page.navigate', {url:base + pathname});
       await until(() => evaluate(`location.pathname === ${JSON.stringify(pathname)} && document.readyState === "complete"`), pathname);
@@ -91,8 +97,11 @@ async function main() {
     await send('Page.enable');
     for (const [scenario, width, height] of [['flow_v2_mobile', 390, 844], ['flow_v2_desktop', 1440, 900]]) {
       const retryInventory = scenario === 'flow_v2_mobile';
-      const setStock = inStock => execFileSync(python, ['-c', 'import asyncio; from tests.selection_preview import set_preview_pack_stock; '
-        + `asyncio.run(set_preview_pack_stock(${inStock ? 'True' : 'False'}))`], {windowsHide:true});
+      const firstAnswer = retryInventory ? '.preview-option input[value="feminine"]' : '.preview-option input';
+      const setStock = (inStock, onlyAliasPack = false) => execFileSync(python, ['-c',
+        'import asyncio; from tests.selection_preview import set_preview_pack_stock; '
+        + `asyncio.run(set_preview_pack_stock(${inStock ? 'True' : 'False'}, only_alias_pack=${onlyAliasPack ? 'True' : 'False'}))`],
+      {windowsHide:true});
       await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor:1, mobile:width < 500});
       await navigate(fixtures[scenario].path);
       await ready('isQuestionnaireSelection && !contextBusy && selectionState === "pending"');
@@ -100,14 +109,14 @@ async function main() {
       await click('#startButton');
       await ready('!document.querySelector("#workspace").inert');
       const firstTitle = await evaluate('document.querySelector("#previewQuestionTitle").textContent');
-      await click('.preview-option input');
+      await click(firstAnswer);
       await ready('questionnaireSelection.questionnaire.revision === 1 && !flowBusy');
       await reload();
       await ready('!contextBusy && !document.querySelector("#workspace").inert');
       assert.equal(await evaluate('Object.keys(questionnaireSelection.questionnaire.answers).length'), 1);
       await click('.preview-back');
       assert.equal(await evaluate('document.querySelector("#previewQuestionTitle").textContent'), firstTitle);
-      assert(await evaluate('document.querySelector(".preview-option input").checked'));
+      assert(await evaluate(`document.querySelector(${JSON.stringify(firstAnswer)}).checked`));
       await click('.preview-next');
       for (let index = 2; index <= 6; index++) {
         await click('.preview-option input');
@@ -124,7 +133,7 @@ async function main() {
           await ready('!contextBusy && !document.querySelector("#matchingPanel").hidden');
           assert.equal(await evaluate('Object.keys(questionnaireSelection.questionnaire.answers).length'), 6);
         } finally {
-          setStock(true);
+          setStock(true, true);
         }
         await click('#retryMatcher');
       } else {
@@ -135,6 +144,54 @@ async function main() {
       await click('#continueToCatalog');
       await ready('catalogState === "ready" && document.body.classList.contains("is-catalog")');
       const fixed = await evaluate('fixedPids');
+      const aliases = await evaluate('questionnaireSelection.matcher.excluded_alias_pids');
+      const hidden = [...fixed, ...aliases];
+      async function checkExclusion() {
+        const view = await evaluate(`({
+          products: PERFUMES.map(product => product.pid),
+          shown: filteredProducts.map(product => product.pid),
+          lookup: fixedPids.every(pid => productsByPid.has(pid))
+            && PERFUMES.filter(product => ${JSON.stringify(aliases)}.includes(product.pid)).every(product => productsByPid.has(product.pid)),
+          count: document.querySelector("#resultCount").textContent,
+        })`);
+        assert.deepEqual(view.shown, view.products.filter(pid => !hidden.includes(pid)));
+        assert(view.lookup, 'Fixed products and aliases remain in the detail lookup.');
+        assert.equal(view.count, await evaluate('farsiNumber(filteredProducts.length) + " رایحه"'));
+        assert.equal(await evaluate('MAX_TESTERS'), 3);
+      }
+      await checkExclusion();
+      if (retryInventory) {
+        assert.deepEqual(aliases, ['7608']);
+        assert.deepEqual(await search('Canonical Alias Fixture'), []);
+        assert.deepEqual(await search(await evaluate('getProduct(fixedPids[0]).name')), []);
+        assert.deepEqual(await search('Original Source Perfume 30'), ['30']);
+        await search('');
+        assert(await evaluate('getProduct("7608").accordKeys.includes("ozonic") && !document.querySelector("#accordOptions input[value=ozonic]")'));
+        await click('[data-filter="یونیسکس"]');
+        assert.equal(await evaluate('filteredProducts.length'), 30);
+        assert.equal(await evaluate('document.querySelector("#resultCount").textContent'), await evaluate('farsiNumber(30) + " رایحه"'));
+        const paged = await evaluate(`(() => {
+          renderCatalog();
+          const first = [...document.querySelectorAll('.product-card')].map(card => card.dataset.id);
+          document.querySelector('#catalogMore').click();
+          const last = [...document.querySelectorAll('.product-card')].map(card => card.dataset.id);
+          return {first, last, expected: filteredProducts.map(product => product.pid), more: !document.querySelector('#catalogMore').hidden};
+        })()`);
+        assert.equal(paged.first.length, 24);
+        assert.deepEqual(paged.first, paged.expected.slice(0, 24));
+        assert.deepEqual(paged.last, paged.expected);
+        assert.equal(paged.more, false);
+        await evaluate(`recommendedPids = [fixedPids[0], '2', '7608', '1']; recommendedPidSet = new Set(recommendedPids)`);
+        await click('#forYouFilter');
+        assert.deepEqual(await evaluate('filteredProducts.map(product => product.pid)'), ['2', '1']);
+        await click('[data-filter="all"]');
+        await evaluate('loadCatalog()');
+        await ready('!catalogLoading && catalogState === "ready"');
+        await checkExclusion();
+        await evaluate('loadSelectionContext()');
+        await ready('!contextBusy');
+        await checkExclusion();
+      }
       await evaluate('toggleProduct(fixedPids[0])');
       assert.equal(await evaluate('selected.length'), 0);
       await click('.product-button:not(:disabled)[aria-pressed="false"]');
@@ -144,6 +201,7 @@ async function main() {
       await ready('!contextBusy && catalogState === "ready"');
       assert.deepEqual(await evaluate('fixedPids'), fixed);
       assert.equal(await evaluate('selected[0]'), draft);
+      await checkExclusion();
       for (let count = 2; count <= 3; count++) {
         await click('.product-button:not(:disabled)[aria-pressed="false"]');
         await ready(`!flowBusy && selected.length === ${count}`);
@@ -153,14 +211,19 @@ async function main() {
       await ready('document.querySelector("#packReviewDialog").open && !document.querySelector("#packReviewContents").hidden');
       assert.equal(await evaluate('document.querySelectorAll("#packReviewCards #selectedList .selected-item").length'), 6);
       assert.equal(await evaluate('document.querySelectorAll("#packReviewCards [data-remove]").length'), 3);
+      const fixedNames = await evaluate('fixedPids.map(id => getProduct(id).name)');
+      const reviewNames = await evaluate('[...document.querySelectorAll("#packReviewCards #selectedList .selected-info strong")].map(node => node.textContent)');
+      assert.deepEqual(reviewNames.slice(0, 3), fixedNames);
       assert(await evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth'));
       await click('#submitPackReview');
       await ready('selectionState === "submitted" && !document.querySelector("#packReviewDialog").open');
       const receipt = await evaluate('[...document.querySelectorAll("#submittedList li")].map(node => node.textContent)');
       assert.equal(receipt.length, 6);
+      assert.deepEqual(receipt.slice(0, 3), fixedNames);
       await reload();
       await ready('selectionState === "submitted"');
       assert.deepEqual(await evaluate('[...document.querySelectorAll("#submittedList li")].map(node => node.textContent)'), receipt);
+      if (retryInventory) setStock(true);
     }
 
     await navigate(fixtures.flow_v2_expired.path);
@@ -178,8 +241,11 @@ async function main() {
     }
     await ready('!document.querySelector("#selectionIntro").hidden');
     assert(await evaluate('!document.querySelector("#downloadMatch").hidden && document.querySelectorAll("#packMatchResult li").length === 10'));
+    await click('#continueToCatalog');
+    await ready('catalogState === "ready" && document.body.classList.contains("is-catalog")');
+    assert.deepEqual(await search('Canonical Alias Fixture'), ['7608']);
     assert.deepEqual(exceptions, []);
-    console.log('PASS: Flow v2 mobile and desktop, persisted form and draft, stock failure and retry, fixed selections, combined receipt, expired and invalid links, independent matcher preview.');
+    console.log('PASS: Flow v2 mobile and desktop, stock retry, fixed and alias catalog exclusions across search, filters, pagination and refresh, pack review, combined receipt and independent preview.');
   } finally {
     socket?.close();
     browser.kill();

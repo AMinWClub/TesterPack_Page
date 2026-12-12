@@ -1,14 +1,18 @@
 """Synthetic flow tests using the existing in-memory selection fixtures."""
 import asyncio
 import copy
+import json
 import unittest
 from datetime import timedelta
+from random import Random
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from app import selection_config, selections as service
-from app.services.questionnaire import flow
+from app.services.matcher.pack_allocation import VERSION as ALLOCATION_VERSION
 from app.services.matcher.pack_matching import load_packs
+from app.services.matcher.production_log import logger as matcher_logger
+from app.services.questionnaire import flow
 from app.services.questionnaire.bank import LEGACY_BANK, Schedule, read_bank
 from app.services.questionnaire.anchors import AnchorSchedule
 from app.workers import tester_sms as worker
@@ -211,7 +215,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         for question in form['questions']:
             await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
         self.fresh_catalog.return_value = []
-        with patch.object(flow, 'PackCatalog', return_value=cache):
+        with self.assertLogs(matcher_logger, level='INFO') as logs, patch.object(flow, 'PackCatalog', return_value=cache):
             failure = await self.call('questionnaire/complete', revision=self.selection['flow_revision'])
             self.assertEqual((failure[0], failure[1]['detail']['code']), (503, 'pack_unavailable'))
             revision = self.selection['flow_revision']
@@ -220,6 +224,9 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('selected_pids', pending)
             self.assertNotIn('lease', pending)
             self.assertIn('profile', pending)
+            self.selection['matcher']['lease'] = {
+                'id': 'abandoned-lease', 'expires_at': saved_form['completed_at'] - timedelta(seconds=1),
+            }
             self.fresh_catalog.return_value = stock
             cache.get.side_effect = hold_features
             winner = asyncio.create_task(self.call('match', revision=revision))
@@ -236,7 +243,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(stored['profile'], pending['profile'])
             self.assertEqual(stored['answer_revision'], saved_form['revision'])
             self.assertEqual(stored['version'], 'pack-matcher-v1.2')
-            self.assertEqual(stored['allocation_version'], 'pack-allocation-v1')
+            self.assertEqual(stored['allocation_version'], ALLOCATION_VERSION)
             self.assertEqual(stored['mapping_sha256'], stored['profile']['mapping_sha256'])
             self.assertEqual(len(stored['pack_sha256']), 64)
             self.assertEqual(stored['selected_pids'], [row['pid'] for row in stored['allocations']])
@@ -254,6 +261,76 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.call())[0], 200)
             self.assertEqual(self.selection['matcher'], stored)
             self.assertEqual(cache.get.await_count, 2)
+
+        self.assertIn('matcher_started', [record.event for record in logs.records])
+        events = {record.event: record for record in logs.records}
+        self.assertEqual(events['matcher_allocation_failed'].levelname, 'WARNING')
+        self.assertEqual(events['matcher_allocation_failed'].error_code, 'pack_unavailable')
+        self.assertEqual(events['matcher_allocation_failed'].exception_type, 'AllocationUnavailable')
+        self.assertEqual(events['matcher_already_in_progress'].levelname, 'WARNING')
+        self.assertIn('matcher_lease_acquired', events)
+        self.assertIn('matcher_lease_recovered', events)
+        success = events['matcher_completed']
+        self.assertEqual(success.levelname, 'INFO')
+        self.assertEqual(success.stage, 'customer_selection')
+        self.assertEqual(success.selection_id, str(self.selection['_id']))
+        self.assertEqual(success.required_capacity, 3)
+        self.assertEqual(success.eligible_pack_count, 11)
+        self.assertEqual(success.mapping_version, stored['mapping_version'])
+        self.assertEqual(success.pack_version, stored['pack_version'])
+        self.assertEqual(success.allocation_version, ALLOCATION_VERSION)
+        self.assertEqual(success.informative_signal_count, stored['informative_signal_count'])
+        self.assertEqual(success.effective_group_count, stored['effective_group_count'])
+        self.assertEqual(success.substitution_count, len(stored['substitutions']))
+        self.assertGreaterEqual(success.duration_ms, 0)
+        self.assertIn('T', success.timestamp)
+        self.assertEqual(json.loads(success.getMessage())['event'], success.event)
+        self.assertEqual(sum(record.event == 'matcher_result_reused' for record in logs.records), 2)
+        self.assertNotIn('abandoned-lease', '\n'.join(logs.output))
+
+    async def test_stock_fallback_logs_alternative_pack_and_substitutions(self):
+        form = self.enable_v2(bank_version=2)
+        await self.call()
+        for question in form['questions']:
+            value = 'feminine' if question['question_id'] == 131 else question['options'][0]['value']
+            await self.step('questionnaire/answer', question_id=question['question_id'], value=value)
+        stock = self.production_stock()
+        alternate = next(pack for pack in load_packs()['packs'] if pack['pack_id'] == 'W08')
+        core = [slot['pid'] for slot in alternate['slots'] if slot['band'] == 'core' and slot['pid'] != '7610']
+        self.fresh_catalog.return_value = [row for row in stock if row['pid'] in {'7610', *core[:2]}]
+        cache = SimpleNamespace(get=AsyncMock(return_value={row['pid']: {'accord': {'woody': 1}} for row in stock}))
+        match = flow.pack_matching.match
+        with self.assertLogs(matcher_logger, level='INFO') as logs, patch.object(flow, 'PackCatalog', return_value=cache), \
+                patch.object(flow.pack_matching, 'match', side_effect=lambda *args, **kw: match(*args, **kw, rng=Random(1))):
+            result = await self.step('questionnaire/complete')
+        self.assertEqual(result['matcher']['excluded_alias_pids'], ['7608'])
+        alternative = next(record for record in logs.records if record.event == 'matcher_alternative_allocated')
+        self.assertEqual(alternative.allocated_pack_id, 'W08')
+        self.assertNotEqual(alternative.matched_pack_id, 'W08')
+        self.assertIn('matched_pack_unavailable', alternative.fallback_reasons)
+        self.assertGreater(alternative.substitution_count, 0)
+        self.assertTrue(any(record.event == 'matcher_fallback_triggered' for record in logs.records))
+
+    async def test_unexpected_match_error_logs_only_safe_fields(self):
+        form = self.enable_v2(bank_version=2)
+        await self.call()
+        for question in form['questions']:
+            await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
+        private_values = [self.token, self.stored_order['first_name'], self.stored_order['last_name'],
+                          self.stored_order['phone'], 'mongodb://private:secret@db', 'private-answer', 'private-profile']
+        cache = SimpleNamespace(get=AsyncMock(side_effect=RuntimeError(' '.join(private_values))))
+        with self.assertLogs(matcher_logger, level='INFO') as logs, patch.object(flow, 'PackCatalog', return_value=cache):
+            status, body, _ = await self.call('questionnaire/complete', revision=self.selection['flow_revision'])
+        self.assertEqual((status, body['detail']['code']), (500, 'matcher_unexpected_error'))
+        error = next(record for record in logs.records if record.event == 'matcher_execution_failed')
+        self.assertEqual((error.stage, error.levelname, error.exception_type), ('scoring', 'ERROR', 'RuntimeError'))
+        self.assertIsNone(error.exc_info)
+        output = '\n'.join(logs.output)
+        for value in private_values:
+            self.assertNotIn(value.strip(), output)
+        for record in logs.records:
+            fields = json.loads(record.getMessage())
+            self.assertFalse({'token', 'answers', 'profile', 'selected_pids', 'ranking', 'perfume_scores'} & fields.keys())
 
     async def test_zero_matcher_capacity_skips_production_match(self):
         form = self.enable_v2(1, bank_version=2)

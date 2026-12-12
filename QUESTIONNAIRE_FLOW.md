@@ -84,8 +84,8 @@ response is unchanged for v1; for v2 the `selection` object additionally contain
 questionnaire/matcher/customer data as applicable. An active v2 context includes
 `questions` with the assigned definitions and options. The UI restores those
 questions, saved answers, and the customer draft from context. Matcher items appear
-as fixed cards inside the pack. Catalog entries for those items, including known
-alias PIDs, are disabled. The backend enforces the same exclusion on drafts and
+as fixed cards inside the pack. Stage 2 excludes those items and their known
+alias PIDs from the catalog. The backend enforces the same exclusion on drafts and
 submission. The customer counter uses only the manual capacity.
 
 | Endpoint | Body (in addition to `token`) | Behavior |
@@ -119,7 +119,12 @@ answer revision, original and allocated pack IDs, allocated pack score, fallback
 reasons, signal and group counts, actual PIDs, source slots, substitutions, known
 alias PIDs, names, and completion time. Full rankings and per-perfume scores are
 transient. The public matcher object contains status, selected PIDs and names,
-completion time, and alias PIDs the catalog must disable.
+completion time, and canonical alias PIDs. Stage 2 builds its browseable catalog
+from products outside both PID lists before building filter options, search
+results, counts, or pages. The full product lookup still supports fixed cards in
+the pack review. Both halves appear in the final confirmation and receipt. The
+customer counter continues to use the manual capacity. The production selection
+logs are described in [PACK_MATCHER.md](PACK_MATCHER.md).
 
 A 30-second MongoDB lease limits concurrent matching attempts. The committed
 write checks lease ownership, revisions, stage and deadline in the same selection
@@ -139,7 +144,10 @@ support review.
 
 The v2 submit validates the saved full customer draft and the locked matcher
 result, combines them in matcher-then-customer order, and revalidates all products
-against live catalog data. It freezes `selection_breakdown: {matcher_pids,
+against live catalog data. If a matcher product becomes unavailable after
+allocation, submission returns a recoverable error and preserves the frozen
+selection. A future policy may replace the whole pack. On a successful write it
+freezes `selection_breakdown: {matcher_pids,
 customer_pids}` in the same atomic intent write as the existing `selected_pids`,
 `selected_names`, and `expires_at`. The existing immutable submission/recovery
 logic writes the same combined array of exact product names to

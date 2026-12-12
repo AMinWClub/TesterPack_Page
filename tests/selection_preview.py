@@ -27,12 +27,15 @@ from app.main import FRONTEND, catalog_preview, frontend, health, selection_fron
 from app.selections import router as selection_router
 from app.selection_security import SelectionSecurity
 from app.services.matcher.pack_catalog import PackCatalog
+from app.services.matcher.pack_matching import load_packs
 from app.services.matcher.pack_preview import router as pack_preview_router
 from app.services.questionnaire.bank import read_bank
 from app.services.questionnaire.repository import import_bank
 from app.workers import tester_sms as worker
 from tests.test_questionnaire_flow_integration import seed_pack_stock
 from tests.test_selections import order, settings
+
+ALIAS_PID = "7608"
 
 
 @asynccontextmanager
@@ -112,6 +115,14 @@ async def lifespan(app):
         if getattr(app.state, "include_flow_v2", False):
             await import_bank(db, read_bank())
             await seed_pack_stock(db)
+            await db.products_api.insert_one({
+                "pid": ALIAS_PID, "name": "Canonical Alias Fixture", "vol_idx": 31,
+                "variations": {"a": {"in_stock": True}},
+            })
+            await db.fragrantica_products.insert_one({
+                "pid": ALIAS_PID, "genderVotes": {"votes": {"unisex": 10}},
+                "mainAccords": [{"name": "ozonic", "strength": 80}],
+            })
             for scenario in ("flow_v2_mobile", "flow_v2_desktop", "flow_v2_expired"):
                 fixture = order(id="OR-TEST-" + scenario)
                 await db.preprocess_orders.insert_one(fixture)
@@ -161,16 +172,25 @@ async def set_preview_window(scenario, remaining_seconds):
         await client.close()
 
 
-async def set_preview_pack_stock(in_stock):
+async def set_preview_pack_stock(in_stock, *, only_alias_pack=False):
     metadata = json.loads(Path("test-artifacts/selection-preview.json").read_text(encoding="utf-8"))
     name = metadata["database"]
     assert name.startswith("tester_selection_preview_") and name != MONGODB_DB_NAME
     assert len(name.removeprefix("tester_selection_preview_")) == 32
     assert "flow_v2_mobile" in metadata["fixtures"] and type(in_stock) is bool
+    products = {"name": {"$regex": r"^Pack perfume [0-9]+$"}}
+    if only_alias_pack:
+        assert in_stock
+        # W08 is the only pack containing its alias slot. Stock exactly three
+        # of its core slots so it also is the only complete three-slot pack.
+        pack = next(pack for pack in load_packs()["packs"] if pack["pack_id"] == "W08")
+        alias = next(slot for slot in pack["slots"] if slot["canonical_pid"] == ALIAS_PID)
+        other_core = [slot["pid"] for slot in pack["slots"] if slot["band"] == "core" and slot != alias]
+        products["pid"] = {"$in": [alias["pid"], *other_core[:2]]}
     client = AsyncMongoClient(MONGODB_URI, timeoutMS=MONGODB_TIMEOUT_MS)
     try:
         result = await client[name].products_api.update_many(
-            {"name": {"$regex": r"^Pack perfume [0-9]+$"}},
+            products,
             {"$set": {"variations.a.in_stock": in_stock}},
         )
         assert result.matched_count > 0

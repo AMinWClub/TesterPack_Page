@@ -6,6 +6,13 @@ from app.services.matcher.pack_allocation import AllocationUnavailable, allocate
 from app.services.matcher.pack_matching import load_packs
 
 
+def ranked_fixture(rows, original="M01", fallback=False):
+    packs = [{"pack_id": pid, "gender": "men" if pid.startswith("M") else "women", "slots": [
+        {"pid": pid, "canonical_pid": pid, "band": "core", "slot_id": pid + "-core"}]} for pid, _, _ in rows]
+    return packs, {"pack_id": original, "perfume_scores": {}, "fallback": fallback, "ranking": [
+        {"pack_id": pid, "score": score, "longevity_tiebreak": longevity} for pid, score, longevity in rows]}
+
+
 class PackAllocationTests(unittest.TestCase):
     def setUp(self):
         self.pack = load_packs()["packs"][0]
@@ -61,15 +68,45 @@ class PackAllocationTests(unittest.TestCase):
             allocate_pack(self.pack, 11, {}, self.available)
 
     def test_ranked_fallback_keeps_gender_and_preserves_original_match(self):
-        def pack(name, gender, pid):
-            return {"pack_id": name, "gender": gender, "slots": [
-                {"pid": pid, "canonical_pid": pid, "band": "core", "slot_id": name + "-core"}]}
-
-        packs = [pack("M01", "men", "1"), pack("W01", "women", "2"), pack("M02", "men", "3")]
-        match = {"pack_id": "M01", "perfume_scores": {},
-                 "ranking": [{"pack_id": p["pack_id"], "score": 1 - i / 4} for i, p in enumerate(packs)]}
-        pack_id, score, slots = allocate_ranked(match, packs, 1, {"2", "3"}, {"men"})
-        self.assertEqual((pack_id, score, slots[0]["pid"]), ("M02", .5, "3"))
+        packs, match = ranked_fixture([("M01", 1, 0), ("W01", .75, 0), ("M02", .5, 0)])
+        pack_id, score, slots = allocate_ranked(match, packs, 1, {"W01", "M02"}, {"men"})
+        self.assertEqual((pack_id, score, slots[0]["pid"]), ("M02", .5, "M02"))
         with self.assertRaises(AllocationUnavailable):
-            allocate_ranked(match, packs, 1, {"2"}, {"men"})
-        self.assertEqual(allocate_ranked(match, packs, 1, {"1", "3"}, {"men"})[0], "M01")
+            allocate_ranked(match, packs, 1, {"W01"}, {"men"})
+        self.assertEqual(allocate_ranked(match, packs, 1, {"M01", "M02"}, {"men"})[0], "M01")
+
+    def test_equivalent_pack_fallback_randomizes_when_scores_and_longevity_are_within_tolerance(self):
+        packs, match = ranked_fixture([
+            ("M01", .92, .8), ("M02", .8, .63), ("M04", .8, .1),
+            ("M03", .8 - 4e-10, .63 - 5e-10), ("M05", .6, .99),
+        ])
+        available = {"M02", "M03", "M04", "M05"}
+        winners = {allocate_ranked(match, packs, 1, available, {"men"}, rng=Random(seed))[0] for seed in range(20)}
+        self.assertEqual(winners, {"M02", "M03"})
+        self.assertEqual(allocate_ranked(match, packs, 1, available, {"men"}, rng=Random(42)),
+                         allocate_ranked(match, packs, 1, available, {"men"}, rng=Random(42)))
+
+    def test_fallback_preserves_score_priority_then_longevity_priority_and_tries_original_first(self):
+        packs, match = ranked_fixture([
+            ("M02", .9, .8), ("M01", .9, .8), ("M04", .8, .6), ("M03", .8, .1), ("M05", .7, .99),
+        ])
+        self.assertEqual(allocate_ranked(match, packs, 1, {"M02", "M01"}, {"men"}, rng=Random(4))[0], "M01")
+        for seed in range(20):
+            self.assertEqual(allocate_ranked(match, packs, 1, {"M02", "M04", "M03", "M05"},
+                                             {"men"}, rng=Random(seed))[0], "M02")
+            self.assertEqual(allocate_ranked(match, packs, 1, {"M04", "M03", "M05"},
+                                             {"men"}, rng=Random(seed))[0], "M04")
+
+    def test_tolerance_is_anchored_to_the_top_of_each_group_even_after_original_fails(self):
+        packs, match = ranked_fixture([("M01", .9, 0), ("M02", .9 - 6e-10, 0), ("M03", .9 - 12e-10, 0)])
+        winners = {allocate_ranked(match, packs, 1, {"M02", "M03"}, {"men"}, rng=Random(seed))[0] for seed in range(20)}
+        self.assertEqual(winners, {"M02"})
+
+    def test_fallback_without_informative_signals_randomizes_all_remaining_eligible_packs(self):
+        packs, match = ranked_fixture([
+            ("M01", None, 0), ("M02", None, .8), ("M03", None, .4), ("M04", None, 0), ("W01", None, 0),
+        ], fallback=True)
+        available = {"M02", "M03", "M04", "W01"}
+        winners = {allocate_ranked(match, packs, 1, available, {"men"}, rng=Random(seed))[0] for seed in range(40)}
+        self.assertEqual(winners, {"M02", "M03", "M04"})
+        self.assertEqual(allocate_ranked(match, packs, 1, {*available, "M01"}, {"men"}, rng=Random(4))[0], "M01")

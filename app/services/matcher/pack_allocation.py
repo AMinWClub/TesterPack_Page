@@ -2,8 +2,9 @@
 from random import SystemRandom
 
 from app.catalog import canonical_pid
+from .pack_matching import same_pack_rank
 
-VERSION = "pack-allocation-v1"
+VERSION = "pack-allocation-v2"
 MAX_CAPACITY = 10
 BANDS = ("core", "near", "medium", "far")
 QUOTAS = (
@@ -67,18 +68,41 @@ def allocate_pack(pack, capacity, scores, available, *, rng=None):
     return [slot for band in BANDS for slot in allocated[band]]
 
 
+def ranked_candidates(original, ranking, eligible_ids, fallback, rng):
+    if original in eligible_ids:
+        yield original
+
+    if fallback:
+        remaining = [pid for pid in eligible_ids if pid != original]
+        rng.shuffle(remaining)
+        yield from remaining
+        return
+
+    remaining = {pid: rank for pid, rank in ranking.items() if pid in eligible_ids}
+    while remaining:
+        # Anchor the tolerance to the highest-ranked member, even if it was the
+        # original match. Pairwise chaining could merge distinct rank groups.
+        first = next(iter(remaining))
+        best = remaining.pop(first)
+        tied = [pid for pid, rank in remaining.items() if same_pack_rank(rank, best)]
+        for pid in tied:
+            del remaining[pid]
+        candidates = [pid for pid in (first, *tied) if pid != original]
+        rng.shuffle(candidates)
+        yield from candidates
+
+
 def allocate_ranked(result, packs, capacity, available, allowed_genders, *, rng=None):
+    rng = rng if rng is not None else SystemRandom()
     by_id = {pack["pack_id"]: pack for pack in packs if pack["gender"] in allowed_genders}
-    ranking = {row["pack_id"]: row["score"] for row in result["ranking"]}
+    ranking = {row["pack_id"]: (row["score"], row["longevity_tiebreak"]) for row in result["ranking"]}
     original = result["pack_id"]
-    for pack_id in dict.fromkeys((original, *ranking)):
-        if pack_id not in by_id:
-            continue
+    for pack_id in ranked_candidates(original, ranking, by_id, result["fallback"], rng):
         try:
             slots = allocate_pack(by_id[pack_id], capacity, result["perfume_scores"], available, rng=rng)
         except AllocationUnavailable:
             continue
-        return pack_id, ranking[pack_id], slots
+        return pack_id, ranking.get(pack_id, (None, 0))[0], slots
     raise AllocationUnavailable("No ranked pack has enough eligible perfumes")
 
 

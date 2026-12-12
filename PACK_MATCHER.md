@@ -37,13 +37,34 @@ nearest band with surplus eligible products. When two bands are equally near,
 the band closer to Core is tried first. Both actual and canonical PIDs must be
 unique. Product queries and final orders use the actual PID.
 
-If a whole pack cannot meet the capacity, allocation tries the next permitted
-pack in matcher ranking order. A successful fallback records both pack IDs and
-the substitutions in the selection document. Exhausting eligible packs returns
-a retryable `pack_unavailable` error, leaving the allocated list unset. Once the
-allocation is saved, final submission revalidates its stock and never regenerates
-it. See the [production questionnaire flow](QUESTIONNAIRE_FLOW.md) for deployment,
-data, and API details.
+Allocation v2 attempts the original match first. Other packs are grouped by their
+score and longevity tie-breaker using Matcher v1.2's strict `1e-9` tolerance for
+both values. Groups follow the rank of their highest-ranked member and candidates
+are shuffled within each group. When there are no informative signals, all
+remaining gender-eligible packs are shuffled together. A successful fallback
+records both pack IDs and the substitutions. Exhausting eligible packs returns
+the retryable `pack_unavailable` error.
+
+Final submission revalidates the frozen allocation. A stock loss at that point
+returns a recoverable error and preserves the saved pack. The intended policy for
+a future update is whole-pack replacement. See the [production questionnaire
+flow](QUESTIONNAIRE_FLOW.md) for deployment, data, and API details.
+
+## Production logs
+
+The `uvicorn.error.pack_matcher` logger records matching start, saved result
+reuse, concurrent attempts, lease acquisition and recovery, fallback, alternative
+allocation, completion, and failures. Records contain UTC timestamps and
+monotonic elapsed milliseconds. They include the internal selection ID and any
+available version, capacity, signal, pack, and substitution fields. Errors include
+the application error code and exception type. Records omit customer contact
+details, tokens, answers, profiles, ranked candidate lists, and exception messages.
+
+Each message contains a JSON object and the same fields are available as Python
+`LogRecord` attributes. Standard Uvicorn and Gunicorn Uvicorn-worker handlers can
+collect the messages in the service log, including under systemd. Enable INFO for
+this logger or its parent in any custom logging configuration to capture routine
+events. Recoverable errors use WARNING and unexpected failures use ERROR.
 
 ## Tests
 `python -m unittest tests.test_pack_matching tests.test_pack_allocation tests.test_catalog_preview tests.test_questionnaire_mapping -v`

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from app import selection_config, selections as service
 from app.services.matcher.pack_matching import load_packs
+from app.services.matcher.production_log import logger as matcher_logger
 from app.services.questionnaire import repository
 from app.services.questionnaire.bank import read_bank
 from app.workers import tester_sms as worker
@@ -103,8 +104,12 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         for question in context['questions']:
             await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
         revision = (await self.selection())['flow_revision']
-        status, response, _ = await self.call('questionnaire/complete', revision=revision)
+        with self.assertLogs(matcher_logger, level='WARNING') as logs:
+            status, response, _ = await self.call('questionnaire/complete', revision=revision)
         self.assertEqual((status, response['detail']['code']), (503, 'matcher_unavailable'))
+        error = logs.records[-1]
+        self.assertEqual((error.event, error.stage, error.exception_type),
+                         ('matcher_execution_failed', 'scoring', 'PackDataError'))
         pending = await self.selection()
         self.assertNotIn('selected_pids', pending['matcher'])
         await self.db[worker.SELECTIONS].update_one({'_id': pending['_id']}, {

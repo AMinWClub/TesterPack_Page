@@ -4,16 +4,20 @@ All mutations use the existing token and Mongo clock checks plus optimistic
 concurrency on the selection document. The existing submission intent is the
 only route that writes a customer's final products to the order collection.
 """
+import logging
 from collections import Counter
 from copy import deepcopy
 from datetime import timedelta
+from time import monotonic
 from uuid import uuid4
 
 from pymongo import ReturnDocument
+from pymongo.errors import PyMongoError
 
 from app import selections as s
 from app.services.matcher import pack_allocation, pack_matching
 from app.services.matcher.pack_catalog import PackCatalog
+from app.services.matcher.production_log import MatcherEvents
 from .bank import QuestionnaireError
 from .mapping import build_profile
 from .flow_rules import complete_answers, split_capacity, valid_answer
@@ -147,8 +151,10 @@ async def answer(db, settings, token, revision, question_id, value):
 
 
 async def complete(db, settings, token, revision, *, pack_catalog=None):
+    started = monotonic()
     linked = await s.linked_order(db, settings, token)
     if type(revision) is int and has_match_result(linked[1]):
+        MatcherEvents(linked[1], started).reused(linked[1])
         return await s.context(db, settings, token)
     collections, selection, window = await active_flow(db, settings, token, revision, {'questionnaire'}, linked=linked)
     form = await form_for(db, selection)
@@ -211,57 +217,80 @@ def has_match_result(selection):
 async def run_match(db, settings, token, revision, *, pack_catalog=None, known_form=None):
     # A browser can repeat a request after losing its response. A committed
     # matcher result is immutable, even when the caller's revision is stale.
+    started = monotonic()
     linked = await s.linked_order(db, settings, token)
     _, selection, _ = linked
     if type(revision) is not int:
         s.fail(422, 'invalid_revision', 'نسخهٔ درخواست معتبر نیست.')
+    events = MatcherEvents(selection, started)
     if has_match_result(selection):
+        events.reused(selection)
         return await s.context(db, settings, token, known_form=known_form)
 
-    active = await active_flow(db, settings, token, revision, {'matching'}, linked=linked)
-    collections, selection, window = active
-    matcher = selection['matcher']
-    if not matcher.get('profile') or selection['matcher_count'] > pack_allocation.MAX_CAPACITY:
-        s.fail(409, 'unsupported_matcher_setup', 'تطبیق این سفارش نیاز به بررسی پشتیبانی دارد.')
-
-    # Independent of the public revision. A bounded database lease prevents
-    # duplicate work across API processes, including after a worker crash.
-    lease_id = uuid4().hex
-    selections = collections['selections']
-    claimed = await selections.find_one_and_update({
-        **write_guard(selection, window),
-        '$or': [{'matcher.lease': {'$exists': False}}, {'matcher.lease.expires_at': {'$lte': window['now']}}],
-    }, {'$set': {'matcher': {**matcher, 'lease': {'id': lease_id, 'expires_at': window['now'] + timedelta(seconds=30)}}}},
-        return_document=ReturnDocument.AFTER, collation=s.SIMPLE)
-    if claimed is None:
-        response = await s.context(db, settings, token, known_form=known_form)
-        if has_match_result(response['selection']):
-            return response
-        if response['selection']['availability'] == 'expired':
-            s.expired_error()
-        s.fail(409, 'matching_in_progress', 'در حال آماده‌سازی پک هستیم. کمی بعد دوباره بررسی کنید.')
-
+    events.emit("matcher_started")
+    previous = None
     saved = False
     try:
+        active = await active_flow(db, settings, token, revision, {'matching'}, linked=linked)
+        collections, selection, window = active
+        matcher = selection['matcher']
+        if not matcher.get('profile') or selection['matcher_count'] > pack_allocation.MAX_CAPACITY:
+            s.fail(409, 'unsupported_matcher_setup', 'تطبیق این سفارش نیاز به بررسی پشتیبانی دارد.')
+
+        # Independent of the public revision. Read the atomic pre-image to
+        # distinguish a fresh lease from recovery after an expired one.
+        events.stage = "lease"
+        lease_id = uuid4().hex
+        selections = collections['selections']
+        previous = await selections.find_one_and_update({
+            **write_guard(selection, window),
+            '$or': [{'matcher.lease': {'$exists': False}}, {'matcher.lease.expires_at': {'$lte': window['now']}}],
+        }, {'$set': {'matcher': {**matcher, 'lease': {'id': lease_id, 'expires_at': window['now'] + timedelta(seconds=30)}}}},
+            return_document=ReturnDocument.BEFORE, collation=s.SIMPLE)
+        if previous is None:
+            response = await s.context(db, settings, token, known_form=known_form)
+            if has_match_result(response['selection']):
+                events.reused(response['selection'])
+                return response
+            if response['selection']['availability'] == 'expired':
+                s.expired_error()
+            s.fail(409, 'matching_in_progress', 'در حال آماده‌سازی پک هستیم. کمی بعد دوباره بررسی کنید.')
+        events.emit("matcher_lease_recovered" if 'lease' in previous['matcher'] else "matcher_lease_acquired")
+
+        events.stage = "scoring"
         inputs = await matcher_input(db, settings, token, revision, active=active, known_form=known_form)
         profile = inputs['profile']
         data = pack_matching.load_packs()
+        allowed = profile['filters']['allowed_pack_genders']
+        eligible_packs = [pack for pack in data['packs'] if pack['gender'] in allowed]
+        events.fields.update(pack_version=data['pack_version'], eligible_pack_count=len(eligible_packs))
         features = await (pack_catalog if pack_catalog is not None else PackCatalog(db)).get()
         result = pack_matching.match(profile, data, features, include_scores=True)
-        allowed = profile['filters']['allowed_pack_genders']
-        candidates = sorted({slot['pid'] for pack in data['packs'] if pack['gender'] in allowed
-                             for slot in pack['slots']})
+        reasons = ['no_informative_signals'] if result['fallback'] else []
+        events.fields.update(informative_signal_count=result['informative_signal_count'],
+                             effective_group_count=result['effective_group_count'], matched_pack_id=result['pack_id'],
+                             pack_score=result['score'], fallback_reasons=reasons)
+        if reasons:
+            events.emit("matcher_fallback_triggered")
+
+        events.stage = "availability"
+        candidates = sorted({slot['pid'] for pack in eligible_packs for slot in pack['slots']})
         rows = await s.eligible_products(db, pids=candidates)
         counts = Counter(s.canonical_pid(row.get('pid')) for row in rows)
         available = {s.canonical_pid(row.get('pid')) for row in rows
                      if counts[s.canonical_pid(row.get('pid'))] == 1
                      and isinstance(row.get('name'), str) and row['name'].strip()}
-        pack_id, score, slots = pack_allocation.allocate_ranked(result, data['packs'], inputs['required_count'], available, allowed)
-        reasons = []
-        if result['fallback']:
-            reasons.append('no_informative_signals')
+        events.stage = "allocation"
+        pack_id, score, slots = pack_allocation.allocate_ranked(result, eligible_packs, inputs['required_count'], available, allowed)
+        substitutions = [slot for slot in slots if 'replaced_slot_id' in slot or slot['band'] != slot['requested_band']]
+        events.fields.update(allocated_pack_id=pack_id, pack_score=score, substitution_count=len(substitutions))
         if pack_id != result['pack_id']:
-            reasons.append('matched_pack_unavailable')
+            reasons = [*reasons, 'matched_pack_unavailable']
+            events.fields["fallback_reasons"] = reasons
+            events.emit("matcher_fallback_triggered")
+            events.emit("matcher_alternative_allocated")
+
+        events.stage = "persistence"
         response = await store_matcher_result(db, settings, token, revision, answer_revision=inputs['answer_revision'],
             version=result['matcher_version'], pids=[slot['pid'] for slot in slots], lease_id=lease_id,
             known_form=inputs['form'], metadata={
@@ -270,21 +299,49 @@ async def run_match(db, settings, token, revision, *, pack_catalog=None, known_f
                 'allocation_version': pack_allocation.VERSION, 'matched_pack_id': result['pack_id'],
                 'allocated_pack_id': pack_id, 'pack_score': score, 'fallback': bool(reasons), 'fallback_reasons': reasons,
                 'informative_signal_count': result['informative_signal_count'], 'effective_group_count': result['effective_group_count'],
-                'allocations': slots, 'substitutions': [slot for slot in slots if 'replaced_slot_id' in slot
-                                                       or slot['band'] != slot['requested_band']],
+                'allocations': slots, 'substitutions': substitutions,
                 'excluded_alias_pids': pack_allocation.excluded_alias_pids(data['packs'], slots),
             })
         saved = True
+        events.stage = "customer_selection"
+        events.emit("matcher_completed")
         return response
-    except pack_allocation.AllocationUnavailable:
+    except pack_allocation.AllocationUnavailable as exc:
+        events.fields["fallback_reasons"] = [*reasons, 'matched_pack_unavailable']
+        events.emit("matcher_fallback_triggered", logging.WARNING)
+        events.emit("matcher_allocation_failed", logging.WARNING, error_code="pack_unavailable", exception=exc)
         s.fail(503, 'pack_unavailable', 'موجودی پک مناسب کافی نیست. پاسخ‌ها حفظ شده‌اند؛ دوباره تلاش کنید.')
-    except (pack_matching.PackDataError, OSError, KeyError, ValueError):
+    except s.HTTPException as exc:
+        code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
+        if code == "matching_in_progress":
+            event = "matcher_already_in_progress"
+        elif events.stage == "persistence" and code in ("products_unavailable", "invalid_products"):
+            event = "matcher_allocation_failed"
+        else:
+            event = "matcher_execution_failed"
+        events.emit(event, logging.WARNING, error_code=code, exception=exc)
+        raise
+    except PyMongoError as exc:
+        events.emit("matcher_execution_failed", logging.WARNING, error_code="database_unavailable", exception=exc)
+        raise
+    except (pack_matching.PackDataError, OSError) as exc:
+        events.emit("matcher_execution_failed", logging.WARNING, error_code="matcher_unavailable", exception=exc)
         s.fail(503, 'matcher_unavailable', 'آماده‌سازی پک موقتاً ممکن نیست. دوباره تلاش کنید.')
+    except (KeyError, ValueError) as exc:
+        events.emit("matcher_execution_failed", logging.ERROR, error_code="matcher_unavailable", exception=exc)
+        s.fail(503, 'matcher_unavailable', 'آماده‌سازی پک موقتاً ممکن نیست. دوباره تلاش کنید.')
+    except Exception as exc:
+        events.emit("matcher_execution_failed", logging.ERROR, error_code="matcher_unexpected_error", exception=exc)
+        s.fail(500, 'matcher_unexpected_error', 'آماده‌سازی پک موقتاً ممکن نیست. دوباره تلاش کنید.')
     finally:
-        if not saved:
-            await selections.update_one(
-                {'_id': selection['_id'], 'flow_stage': 'matching', 'matcher.lease.id': lease_id},
-                {'$set': {'matcher': {key: value for key, value in matcher.items() if key != 'lease'}}}, collation=s.SIMPLE)
+        if previous is not None and not saved:
+            try:
+                await selections.update_one(
+                    {'_id': selection['_id'], 'flow_stage': 'matching', 'matcher.lease.id': lease_id},
+                    {'$set': {'matcher': {key: value for key, value in matcher.items() if key != 'lease'}}}, collation=s.SIMPLE)
+            except PyMongoError as exc:
+                events.stage = "lease"
+                events.emit("matcher_lease_release_failed", logging.WARNING, error_code="database_unavailable", exception=exc)
 
 
 async def draft(db, settings, token, revision, pids):

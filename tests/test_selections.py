@@ -29,8 +29,9 @@ class SelectionCollection(FakeCollection):
         for document in self.documents:
             if matches(document, remaining) and all(document.get(key) == value for key, value in arrays.items()):
                 self.db.writes += 1
+                before = copy.deepcopy(document)
                 self.apply_update(document, update)
-                return copy.deepcopy(document)
+                return copy.deepcopy(document) if kwargs.get("return_document") else before
         return None
 
 

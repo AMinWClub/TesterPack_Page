@@ -18,6 +18,7 @@ let forYouHintTimer;
 let activeFilter = 'all';
 const activeSeasons = new Set();
 const activeAccords = new Set();
+let accordLabels = {};
 let accordOptions = [];
 const SEASON_LABELS = { spring: 'بهار', summer: 'تابستان', autumn: 'پاییز', winter: 'زمستان' };
 let query = '';
@@ -42,6 +43,7 @@ const isQuestionnaireSelection = isSelectionPage && document.body.dataset.select
 let selectionState = isSelectionPage ? 'loading' : 'preview';
 let questionnaireSelection = null;
 let fixedPids = [];
+let excludedCatalogPids = new Set();
 let flowBusy = false;
 let submitBusy = false;
 let contextBusy = false;
@@ -82,10 +84,13 @@ function productImage(item, alt = '') {
 }
 
 const selectedHas = pid => selected.includes(String(pid));
-const fixedHas = pid => fixedPids.includes(String(pid))
-  || Boolean(questionnaireSelection?.matcher?.excluded_alias_pids?.includes(String(pid)));
+const fixedHas = pid => excludedCatalogPids.has(String(pid));
 function getProduct(pid) { return productsByPid.get(String(pid)); }
 function displayName(item) { return String(item.name || '').split('|')[0].trim(); }
+
+function catalogProducts() {
+  return excludedCatalogPids.size ? PERFUMES.filter(product => !fixedHas(product.pid)) : PERFUMES;
+}
 
 async function apiJson(url, options = {}) {
   const controller = new AbortController();
@@ -147,11 +152,9 @@ async function loadCatalog() {
       if (!productsByPid.has(product.pid)) { productsByPid.set(product.pid, product); unavailablePids.add(product.pid); }
     });
     PERFUMES = products;
-    const keys = new Set(products.flatMap(product => product.accordKeys));
-    accordOptions = [...keys].map(key => ({ key, label: typeof data.accordLabels?.[key] === 'string' ? data.accordLabels[key] : key }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'fa'));
+    accordLabels = data.accordLabels;
+    refreshAccordOptions();
     renderSeasonOptions();
-    renderAccordOptions();
     showCatalogState(products.length ? 'ready' : 'empty');
     renderCatalog();
     renderSelection();
@@ -161,11 +164,10 @@ async function loadCatalog() {
 }
 
 function cardTemplate(item) {
-  const fixed = fixedHas(item.pid);
-  const isSelected = fixed || selectedHas(item.pid);
-  const isFull = fixed || !canEditSelection() || ((selected.length >= MAX_TESTERS || unavailablePids.has(item.pid)) && !isSelected);
-  const action = fixed ? 'در پک پیشنهادی' : isSelected ? 'انتخاب شده · حذف' : unavailablePids.has(item.pid) ? 'فعلاً ناموجود' : isFull ? 'ظرفیت تکمیل شده' : 'افزودن به تسترها';
-  const actionLabel = fixed ? action : `${isSelected ? 'حذف' : 'افزودن'} ${item.name} ${isSelected ? 'از' : 'به'} انتخاب‌ها`;
+  const isSelected = selectedHas(item.pid);
+  const isFull = !canEditSelection() || ((selected.length >= MAX_TESTERS || unavailablePids.has(item.pid)) && !isSelected);
+  const action = isSelected ? 'انتخاب شده · حذف' : unavailablePids.has(item.pid) ? 'فعلاً ناموجود' : isFull ? 'ظرفیت تکمیل شده' : 'افزودن به تسترها';
+  const actionLabel = `${isSelected ? 'حذف' : 'افزودن'} ${item.name} ${isSelected ? 'از' : 'به'} انتخاب‌ها`;
   return `<article class="product-card ${isSelected ? 'is-selected' : ''}" data-id="${escapeHtml(item.pid)}" tabindex="0" aria-haspopup="dialog" aria-controls="perfumeDialog" aria-label="مشاهده جزئیات ${escapeHtml(item.name)}">
     <div class="product-visual">
       ${unavailablePids.has(item.pid) ? '<span class="product-tag">ناموجود</span>' : ''}
@@ -201,7 +203,7 @@ function renderCatalog(reset = true) {
   const normalized = normalizeSearch(query);
   const compact = normalized.replaceAll(' ', '');
   const tokens = normalized.split(' ').filter(Boolean);
-  filteredProducts = PERFUMES.filter(p => (activeFilter === 'all'
+  filteredProducts = catalogProducts().filter(p => (activeFilter === 'all'
     || (activeFilter === 'forYou' ? recommendedPidSet.has(p.pid) : p.genderGroup === activeFilter))
     && (!activeSeasons.size || p.seasonKeys.some(key => activeSeasons.has(key)))
     && (!activeAccords.size || p.accordKeys.some(key => activeAccords.has(key)))
@@ -221,6 +223,13 @@ function renderCatalog(reset = true) {
     btn.setAttribute('aria-pressed', String(active));
   });
   renderActiveFilters();
+}
+
+function refreshAccordOptions() {
+  const keys = new Set(catalogProducts().flatMap(product => product.accordKeys));
+  accordOptions = [...keys].map(key => ({key, label: typeof accordLabels?.[key] === 'string' ? accordLabels[key] : key}))
+    .sort((a, b) => a.label.localeCompare(b.label, 'fa'));
+  renderAccordOptions();
 }
 
 function renderAccordOptions() {
@@ -890,6 +899,12 @@ function restoreFlowSelections(selection, total) {
       && (!Array.isArray(selection.questions) || !selection.questions.length)) throw new Error('Missing questionnaire');
   questionnaireSelection = selection;
   MAX_TESTERS = capacity;
+  const exclusions = new Set([...(selection.matcher?.selected_pids || []),
+    ...(selection.matcher?.excluded_alias_pids || [])]);
+  if (exclusions.size !== excludedCatalogPids.size || [...exclusions].some(pid => !fixedHas(pid))) {
+    excludedCatalogPids = exclusions;
+    if (catalogState === 'ready') refreshAccordOptions();
+  }
   if (status === 'submitted') {
     fixedPids = [];
     return;
