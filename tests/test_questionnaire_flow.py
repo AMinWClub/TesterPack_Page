@@ -51,6 +51,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_new_v1_open_once_no_assignment(self):
         self.selection['flow_version'] = 1
+        self.stored_order['product_id'] = [int(self.pids[0])]
         self.assertNotIn('opened_at', self.selection)
         with patch.object(flow, 'get_or_assign', new_callable=AsyncMock) as allocate:
             self.assertEqual((await self.call())[0], 200)
@@ -310,6 +311,32 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('matched_pack_unavailable', alternative.fallback_reasons)
         self.assertGreater(alternative.substitution_count, 0)
         self.assertTrue(any(record.event == 'matcher_fallback_triggered' for record in logs.records))
+
+    async def test_purchased_perfume_is_replaced_inside_the_matched_pack(self):
+        form = self.enable_v2(bank_version=2)
+        self.stored_order['product_id'] = [7608, ' 7 ', '7608', None]
+        pack = next(pack for pack in load_packs()['packs'] if pack['pack_id'] == 'W08')
+        stock = self.production_stock()
+        eligible = {'7610'} | {next(slot['pid'] for slot in pack['slots'] if slot['band'] == band and slot['pid'] != '7610')
+                               for band in ('core', 'near', 'medium')}
+        self.fresh_catalog.return_value = [row for row in stock if row['pid'] in eligible]
+        cache = SimpleNamespace(get=AsyncMock(return_value={row['pid']: {'accord': {'woody': 1}} for row in stock}))
+        match = flow.pack_matching.match
+        await self.call()
+        for question in form['questions']:
+            value = 'feminine' if question['question_id'] == 131 else question['options'][0]['value']
+            await self.step('questionnaire/answer', question_id=question['question_id'], value=value)
+        with patch.object(flow, 'PackCatalog', return_value=cache), \
+                patch.object(flow.pack_matching, 'match', side_effect=lambda *args, **kw: match(*args, **kw, rng=Random(1))):
+            result = await self.step('questionnaire/complete')
+        matcher = self.selection['matcher']
+        self.assertEqual(matcher['allocated_pack_id'], 'W08')
+        self.assertEqual(len(matcher['selected_pids']), 3)
+        self.assertEqual(set(matcher['selected_pids']), eligible - {'7610'})
+        self.assertEqual(result['purchased_excluded_pids'], ['7', '7608', '7610'])
+        for pid in result['purchased_excluded_pids']:
+            status, body, _ = await self.call('draft', revision=result['flow_revision'], pids=[pid])
+            self.assertEqual((status, body['detail']['code']), (422, 'purchased_product'))
 
     async def test_unexpected_match_error_logs_only_safe_fields(self):
         form = self.enable_v2(bank_version=2)

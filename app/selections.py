@@ -195,13 +195,16 @@ def response_context(selection, order, window=None):
             availability, code = "active", None
     count = (len(selection["selected_pids"])
              if selection["status"] != "pending" and intent_valid(selection) else required_count(selection))
+    staged = flow.public_state(selection) if flow.is_v2(selection) else {}
+    if availability == 'active' and staged.get('flow_stage') in {'customer_selection', 'confirmation'}:
+        staged['purchased_excluded_pids'] = sorted(flow.purchase_exclusions(order))
     return {"order": order_display(order, count), "selection": {
         "status": selection["status"], "selected_pids": selection.get("selected_pids", []),
         "selected_names": selection.get("selected_names", []),
         "availability": availability, "code": code,
         "expires_at": expires_at.isoformat() if expires_at else None,
         "remaining_seconds": remaining, "requires_support": selection["status"] == "review_required",
-        **(flow.public_state(selection) if flow.is_v2(selection) else {}),
+        **staged,
     }}
 
 
@@ -320,6 +323,15 @@ async def context(db, settings, token, *, known_form=None):
     if "recommended_products" in order or ORDER_MARKER in order:
         existing_order_error()
     if flow.is_v2(selection) and window["expires_at"] is not None:
+        if selection['flow_stage'] in {'customer_selection', 'confirmation'}:
+            try:
+                updated = await flow.refresh_purchase_conflicts(db, collections, selection, window, flow.purchase_exclusions(order))
+            except HTTPException as error:
+                if error.detail.get('code') != 'flow_changed':
+                    raise
+                return await context(db, settings, token, known_form=known_form)
+            if updated is not selection:
+                return await context(db, settings, token, known_form=known_form)
         # Mutation handlers already validated this immutable form. The fresh
         # linked_order/link_window above recheck token, order, clock and status.
         # Only reuse a server-side form if it matches the latest selection.
@@ -397,7 +409,9 @@ async def submit(db, settings, token, pids):
     request_pids = pids
     extra_match, extra_set = {}, {}
     if flow.is_v2(selection):
-        pids, breakdown = flow.final_pids(selection, pids)
+        purchased = flow.purchase_exclusions(order)
+        selection = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased)
+        pids, breakdown = flow.final_pids(selection, pids, purchased)
         extra_match = {"flow_version": 2, "flow_stage": "confirmation", "flow_revision": selection["flow_revision"]}
         extra_set = {"selection_breakdown": breakdown}
     names = await product_names(db, pids)

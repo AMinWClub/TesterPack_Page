@@ -336,7 +336,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_expiration_during_catalog_read_cannot_create_intent(self):
         self.freeze_window()
-        async def slow_catalog(db):
+        async def slow_catalog(db, *, pids):
             self.clock += timedelta(minutes=30)
             return self.rows
         self.fresh_catalog.side_effect = slow_catalog
@@ -400,7 +400,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_concurrent_late_requests_cannot_create_choices(self):
         self.freeze_window()
-        async def expired_catalog(db):
+        async def expired_catalog(db, *, pids):
             self.clock = self.accepted + timedelta(minutes=30)
             await asyncio.sleep(0)
             return self.rows
@@ -613,7 +613,7 @@ class SelectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({key: value for key, value in self.stored_order.items() if key not in {"recommended_products", service.ORDER_MARKER, service.ORDER_WRITTEN_AT}},
                          {**original, "state": "not_seen", "tester_gender": "تستر انتخابی"})
         self.assertEqual(self.stored_order[service.ORDER_MARKER], self.selection["submission_id"])
-        self.fresh_catalog.assert_awaited_once_with(self.db, pids=self.pids)
+        self.fresh_catalog.assert_awaited_once_with(self.db, pids=pids)
 
     async def test_count_duplicates_and_nonstring_pids_rejected_without_writes(self):
         for pids in (self.pids[:-1], self.pids + ["11"], self.pids[:-1]+["1"], list(range(service.COUNT)), "123", None):

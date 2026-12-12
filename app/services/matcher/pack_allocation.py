@@ -29,7 +29,7 @@ def available_pack_pids(rows):
             and counts[pid] == 1 and isinstance(row.get("name"), str) and row["name"].strip()}
 
 
-def allocate_pack(pack, capacity, scores, available, *, rng=None):
+def allocate_pack(pack, capacity, scores, available, *, rng=None, previous=()):
     if type(capacity) is not int or not 1 <= capacity <= MAX_CAPACITY:
         raise ValueError("Invalid matcher capacity")
     rng = rng or SystemRandom()
@@ -52,6 +52,7 @@ def allocate_pack(pack, capacity, scores, available, *, rng=None):
         allocated[requested].append({
             "pid": pid, "canonical_pid": identity, "slot_id": slot["slot_id"],
             "band": slot["band"], "requested_band": requested,
+            **{key: slot[key] for key in ("replaced_slot_id", "replaced_pid") if key in slot},
             **({"replaced_slot_id": replaced["slot_id"], "replaced_pid": replaced["pid"]} if replaced else {}),
         })
         return True
@@ -65,7 +66,11 @@ def allocate_pack(pack, capacity, scores, available, *, rng=None):
     quotas = dict(zip(BANDS, QUOTAS[capacity]))
     missing = {}
     for band, quota in quotas.items():
-        planned, pools[band] = pools[band][:quota], pools[band][quota:]
+        if previous:
+            # Keep valid saved choices and fill only their missing slots.
+            planned = [slot for slot in previous if slot["requested_band"] == band]
+        else:
+            planned, pools[band] = pools[band][:quota], pools[band][quota:]
         missing[band] = [slot for slot in planned if not reserve(slot, band)]
         missing[band].extend([None] * (quota - len(planned)))
     # Give every band first use of its own surplus before borrowing across bands.
@@ -117,9 +122,14 @@ def allocate_ranked(result, packs, capacity, available, allowed_genders, *, rng=
     raise AllocationUnavailable("No ranked pack has enough eligible perfumes")
 
 
-def excluded_alias_pids(packs, slots):
-    canonical = {slot["canonical_pid"] for slot in slots}
-    actual = {slot["pid"] for slot in slots}
+def related_pack_pids(packs, pids):
+    canonical = pids | {canonical_pid(slot["canonical_pid"]) for pack in packs for slot in pack["slots"]
+                        if slot["pid"] in pids}
     aliases = {slot["pid"] for pack in packs for slot in pack["slots"]
                if canonical_pid(slot["canonical_pid"]) in canonical}
-    return sorted((canonical | aliases) - actual)
+    return canonical | aliases
+
+
+def excluded_alias_pids(packs, slots):
+    canonical = {slot["canonical_pid"] for slot in slots}
+    return sorted(related_pack_pids(packs, canonical) - {slot["pid"] for slot in slots})

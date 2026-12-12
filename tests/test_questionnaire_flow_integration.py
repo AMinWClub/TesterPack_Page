@@ -112,6 +112,45 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(receipt['selected_names'], combined_names)
         self.assertEqual(await self.stored_order(), after)
 
+    async def test_pending_pack_replaces_purchased_match_and_preserves_other_choices(self):
+        await seed_pack_stock(self.db)
+        context = (await self.call())[1]['selection']
+        for question in context['questions']:
+            await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
+        await self.step('questionnaire/complete')
+        await self.step('draft', pids=['4', '5', '6'])
+        before = await self.selection()
+        original_matcher = before['matcher']
+        bought, *retained = original_matcher['selected_pids']
+        await self.db.preprocess_orders.update_one({'_id': self.source_order['_id']}, {'$set': {'product_id': [int(bought), 4]}})
+
+        results = await asyncio.gather(self.call(), self.call())
+        self.assertEqual([result[0] for result in results], [200, 200])
+        current = await self.selection()
+        matcher = current['matcher']
+        for _, body, _ in results:
+            self.assertEqual(body['selection']['purchased_excluded_pids'], sorted([bought, '4']))
+            self.assertEqual(body['selection']['matcher']['selected_pids'], matcher['selected_pids'])
+        self.assertEqual(current['flow_revision'], before['flow_revision'] + 1)
+        self.assertEqual(current['flow_stage'], 'customer_selection')
+        self.assertEqual(current['questionnaire'], before['questionnaire'])
+        self.assertEqual(current['customer']['selected_pids'], ['5', '6'])
+        self.assertEqual(matcher['allocated_pack_id'], original_matcher['allocated_pack_id'])
+        self.assertEqual(len(matcher['selected_pids']), 3)
+        self.assertTrue(set(retained) <= set(matcher['selected_pids']))
+        self.assertNotIn(bought, matcher['selected_pids'])
+        self.assertIn(bought, {slot.get('replaced_pid') for slot in matcher['substitutions']})
+
+        await self.step('draft', pids=['5', '6', '7'])
+        status, body, _ = await self.call('submit', pids=['4', '5', '6'])
+        self.assertEqual((status, body['detail']['code']), (422, 'purchased_product'))
+        self.assertEqual((await self.call('submit', pids=['5', '6', '7']))[0], 200)
+        saved = await self.selection()
+        stored_order = await self.stored_order()
+        self.assertEqual(saved['selected_pids'], matcher['selected_pids'] + ['5', '6', '7'])
+        self.assertEqual(stored_order['recommended_products'], saved['selected_names'])
+        self.assertEqual(stored_order['product_id'], [int(bought), 4])
+
     async def test_recovers_abandoned_matching_lease(self):
         context = (await self.call())[1]['selection']
         for question in context['questions']:

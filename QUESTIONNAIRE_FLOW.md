@@ -84,9 +84,10 @@ response is unchanged for v1; for v2 the `selection` object additionally contain
 questionnaire/matcher/customer data as applicable. An active v2 context includes
 `questions` with the assigned definitions and options. The UI restores those
 questions, saved answers, and the customer draft from context. Matcher allocates
-its share for the final order. Stage 2 excludes those items and
-their known alias PIDs from the catalog. The backend enforces the same exclusion
-on drafts and submission. The review, confirmation, and selection counters show
+its share for the final order. Stage 2 excludes those items, the perfumes bought
+in the linked order (`product_id`), and their known alias PIDs from the catalog.
+The backend enforces the same exclusion on drafts and submission. The review,
+confirmation, and selection counters show
 the customer's manual selections and capacity.
 
 | Endpoint | Body (in addition to `token`) | Behavior |
@@ -120,15 +121,20 @@ answer revision, original and allocated pack IDs, allocated pack score, fallback
 reasons, signal and group counts, actual PIDs, source slots, substitutions, known
 alias PIDs, names, and completion time. Full rankings and per-perfume scores are
 transient. The public matcher object contains status, selected PIDs and names,
-completion time, and canonical alias PIDs. Stage 2 builds its browsable catalog
-from products outside both PID lists before building filter options, search
-results, counts, or pages. The production selection logs are described in
+completion time, and canonical alias PIDs. In active Stage 2, the selection also
+includes `purchased_excluded_pids` from the linked order. The browser applies all
+three lists before building filter options, search results, counts, or pages.
+The production selection logs are described in
 [PACK_MATCHER.md](PACK_MATCHER.md).
 
 A 30-second MongoDB lease limits concurrent matching attempts. The committed
 write checks lease ownership, revisions, stage and deadline in the same selection
 document. A lost response can be recovered through context or a repeated
-`match`, which returns the saved result. During an active attempt, a competing
+`match`, which returns the saved result. If an active saved result includes a
+bought perfume, the server replaces the conflicting slots and keeps eligible
+manual choices. A purchased perfume in a saved manual draft is removed and
+the customer can fill the slot again. The final submission keeps the full split
+capacity. During an active attempt, a competing
 request can receive `matching_in_progress` (409). A temporary data or stock
 failure returns a retryable 503 and retains the locked answers and profile.
 Refreshing at the matching stage restores the retry panel. The existing flow

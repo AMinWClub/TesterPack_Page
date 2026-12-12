@@ -930,7 +930,7 @@ function restoreFlowSelections(selection, total) {
   questionnaireSelection = selection;
   MAX_TESTERS = capacity;
   setCatalogExclusions([...(selection.matcher?.selected_pids || []),
-    ...(selection.matcher?.excluded_alias_pids || [])]);
+    ...(selection.matcher?.excluded_alias_pids || []), ...(selection.purchased_excluded_pids || [])]);
   if (status === 'submitted') {
     fixedPids = [];
     return;

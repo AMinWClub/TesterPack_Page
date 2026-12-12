@@ -37,6 +37,12 @@ nearest band with surplus eligible products. When two bands are equally near,
 the band closer to Core is tried first. Both actual and canonical PIDs must be
 unique. Product queries and final orders use the actual PID.
 
+Production Flow v2 excludes the linked order's `product_id` values and their
+known pack aliases from the available slots. An active saved match with a
+purchased perfume keeps its other slots and fills the gap from the same pack
+when possible. If that pack has insufficient stock, allocation falls back to
+an eligible pack while reserving the customer's manual choices.
+
 Allocation v2 attempts the original match first. Other packs are grouped by their
 score and longevity tie-breaker using Matcher v1.2's strict `1e-9` tolerance for
 both values. Groups follow the rank of their highest-ranked member and candidates

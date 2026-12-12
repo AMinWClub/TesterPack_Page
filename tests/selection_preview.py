@@ -125,6 +125,8 @@ async def lifespan(app):
             })
             for scenario in ("flow_v2_mobile", "flow_v2_desktop", "flow_v2_expired"):
                 fixture = order(id="OR-TEST-" + scenario)
+                if scenario == "flow_v2_desktop":
+                    fixture["product_id"] = [30]
                 await db.preprocess_orders.insert_one(fixture)
                 with patch.object(selection_config, "TESTER_SELECTION_FLOW_VERSION", 2), patch.object(
                     selection_config, "TESTER_SELECTION_COUNT", 6,

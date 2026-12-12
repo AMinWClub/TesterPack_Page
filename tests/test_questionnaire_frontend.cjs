@@ -229,7 +229,8 @@ async function main() {
       await verifySeasonFilter();
       const fixed = await evaluate('fixedPids');
       const aliases = await evaluate('questionnaireSelection.matcher.excluded_alias_pids');
-      const hidden = [...fixed, ...aliases];
+      const purchased = await evaluate('questionnaireSelection.purchased_excluded_pids');
+      const hidden = [...fixed, ...aliases, ...purchased];
       async function checkExclusion() {
         const view = await evaluate(`({
           products: PERFUMES.map(product => product.pid),
@@ -244,6 +245,14 @@ async function main() {
         assert.equal(await evaluate('MAX_TESTERS'), 3);
       }
       await checkExclusion();
+      if (!retryInventory) {
+        assert.deepEqual(purchased, ['30']);
+        assert(await evaluate('PERFUMES.some(product => product.pid === "30")'));
+        assert.deepEqual(await search('Original Source Perfume 30'), []);
+        await search('');
+        await evaluate('toggleProduct("30")');
+        assert.equal(await evaluate('selected.length'), 0);
+      }
       if (retryInventory) {
         assert.deepEqual(aliases, ['7608']);
         assert.deepEqual(await search('Canonical Alias Fixture'), []);
