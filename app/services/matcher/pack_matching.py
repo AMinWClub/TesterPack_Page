@@ -215,7 +215,7 @@ def pack_score(scores):
     return .6 * sum(ranked[:2])/2 + .4 * sum(ranked)/4
 
 
-def match(profile, pack_data, fragrance_features, *, rng=None):
+def match(profile, pack_data, fragrance_features, *, rng=None, include_scores=False):
     rng = rng or SystemRandom()
     allowed = profile["filters"]["allowed_pack_genders"]
     packs = [p for p in pack_data["packs"] if p["gender"] in allowed]
@@ -258,5 +258,6 @@ def match(profile, pack_data, fragrance_features, *, rng=None):
             "informative_signal_count": len(active), "effective_group_count": len(groups),
             "evidence_weight": sum(max(s["weight"] for s in group) for group in groups.values()),
             "ignored_signals": ignored,
+            **({"perfume_scores": scores} if include_scores else {}),
             "ranking": [{"pack_id": p["pack_id"], "score": v, "longevity_tiebreak": t} for p,v,t in ranked],
             "perfumes": [{**s, "score": reported_score(s["pid"])} for s in selected["slots"]]}

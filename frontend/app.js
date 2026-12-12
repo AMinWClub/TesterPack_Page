@@ -38,7 +38,11 @@ const selectionToken = (() => {
   catch { return ''; }
 })();
 const isSelectionPage = Boolean(selectionToken);
+const isQuestionnaireSelection = isSelectionPage && document.body.dataset.selectionMode === 'production';
 let selectionState = isSelectionPage ? 'loading' : 'preview';
+let questionnaireSelection = null;
+let fixedPids = [];
+let flowBusy = false;
 let submitBusy = false;
 let contextBusy = false;
 let submissionPids = null;
@@ -49,7 +53,9 @@ let selectionCountdownInterval;
 const selectionCountdowns = $$('.selection-countdown');
 const countdownNumber = new Intl.NumberFormat('fa-IR', { minimumIntegerDigits: 2, useGrouping: false });
 const deadlinePassed = () => isSelectionPage && performance.now() >= selectionDeadline;
-const canEditSelection = () => ['pending', 'preview'].includes(selectionState) && !submitBusy && !deadlinePassed();
+const canEditSelection = () => ['pending', 'preview'].includes(selectionState) && !submitBusy && !deadlinePassed()
+  && (!isQuestionnaireSelection || (!flowBusy && !contextBusy
+    && ['customer_selection', 'confirmation'].includes(questionnaireSelection?.flow_stage)));
 
 function escapeHtml(str) {
   return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -76,6 +82,8 @@ function productImage(item, alt = '') {
 }
 
 const selectedHas = pid => selected.includes(String(pid));
+const fixedHas = pid => fixedPids.includes(String(pid))
+  || Boolean(questionnaireSelection?.matcher?.excluded_alias_pids?.includes(String(pid)));
 function getProduct(pid) { return productsByPid.get(String(pid)); }
 function displayName(item) { return String(item.name || '').split('|')[0].trim(); }
 
@@ -132,7 +140,7 @@ async function loadCatalog() {
         seasonKeys: Array.isArray(raw.seasonKeys) ? raw.seasonKeys.filter(key => Object.hasOwn(SEASON_LABELS, key)) : [],
         accordKeys: Array.isArray(raw.accordKeys) ? raw.accordKeys.filter(key => typeof key === 'string' && key.trim()) : [] };
     });
-    const previousSelections = selected.map(getProduct).filter(Boolean);
+    const previousSelections = [...fixedPids, ...selected].map(getProduct).filter(Boolean);
     productsByPid.clear();
     products.forEach(product => productsByPid.set(product.pid, product));
     previousSelections.forEach(product => {
@@ -153,8 +161,11 @@ async function loadCatalog() {
 }
 
 function cardTemplate(item) {
-  const isSelected = selectedHas(item.pid);
-  const isFull = !canEditSelection() || ((selected.length >= MAX_TESTERS || unavailablePids.has(item.pid)) && !isSelected);
+  const fixed = fixedHas(item.pid);
+  const isSelected = fixed || selectedHas(item.pid);
+  const isFull = fixed || !canEditSelection() || ((selected.length >= MAX_TESTERS || unavailablePids.has(item.pid)) && !isSelected);
+  const action = fixed ? 'در پک پیشنهادی' : isSelected ? 'انتخاب شده · حذف' : unavailablePids.has(item.pid) ? 'فعلاً ناموجود' : isFull ? 'ظرفیت تکمیل شده' : 'افزودن به تسترها';
+  const actionLabel = fixed ? action : `${isSelected ? 'حذف' : 'افزودن'} ${item.name} ${isSelected ? 'از' : 'به'} انتخاب‌ها`;
   return `<article class="product-card ${isSelected ? 'is-selected' : ''}" data-id="${escapeHtml(item.pid)}" tabindex="0" aria-haspopup="dialog" aria-controls="perfumeDialog" aria-label="مشاهده جزئیات ${escapeHtml(item.name)}">
     <div class="product-visual">
       ${unavailablePids.has(item.pid) ? '<span class="product-tag">ناموجود</span>' : ''}
@@ -169,9 +180,9 @@ function cardTemplate(item) {
         <div class="product-detail"><span class="product-detail-label">مناسب فصل</span><span class="product-detail-value">${escapeHtml(item.season || 'نامشخص')}</span></div>
         <div class="product-detail"><span class="product-detail-label">رایحه</span><span class="product-detail-value">${escapeHtml(item.scent || 'نامشخص')}</span></div>
       </div>
-      <button class="product-button" data-toggle="${escapeHtml(item.pid)}" type="button" aria-label="${isSelected ? 'حذف' : 'افزودن'} ${escapeHtml(item.name)} ${isSelected ? 'از' : 'به'} انتخاب‌ها" aria-pressed="${isSelected}" ${isFull ? 'disabled' : ''}>
+      <button class="product-button" data-toggle="${escapeHtml(item.pid)}" type="button" aria-label="${escapeHtml(actionLabel)}" aria-pressed="${isSelected}" ${isFull ? 'disabled' : ''}>
         <svg class="ico"><use href="#${isSelected ? 'i-check' : 'i-plus'}"/></svg>
-        ${isSelected ? 'انتخاب شده · حذف' : unavailablePids.has(item.pid) ? 'فعلاً ناموجود' : isFull ? 'ظرفیت تکمیل شده' : 'افزودن به تسترها'}
+        ${action}
       </button>
     </div>
   </article>`;
@@ -245,17 +256,18 @@ function resetCatalogFilters() {
   renderSeasonOptions(); renderAccordOptions(); renderActiveFilters(); renderCatalog();
 }
 
-function selectedRowTemplate(item) {
+function selectedRowTemplate(item, fixed = false) {
   return `<div class="selected-item">
     <div class="selected-thumb">${productImage(item)}</div>
-    <div class="selected-info"><strong>${escapeHtml(displayName(item))}</strong><span dir="auto">${escapeHtml(item.brand || 'برند نامشخص')}</span></div>
-    <button type="button" class="remove-selected" data-remove="${escapeHtml(item.pid)}" ${canEditSelection() ? '' : 'disabled'} aria-label="حذف ${escapeHtml(item.name)} از انتخاب‌ها"><svg class="ico"><use href="#i-x"/></svg></button>
+    <div class="selected-info"><strong>${escapeHtml(displayName(item))}</strong><span dir="auto">${fixed ? 'پیشنهاد سراد' : escapeHtml(item.brand || 'برند نامشخص')}</span></div>
+    ${fixed ? '' : `<button type="button" class="remove-selected" data-remove="${escapeHtml(item.pid)}" ${canEditSelection() ? '' : 'disabled'} aria-label="حذف ${escapeHtml(item.name)} از انتخاب‌ها"><svg class="ico"><use href="#i-x"/></svg></button>`}
   </div>`;
 }
 
 function selectedListTemplate() {
-  if (!selected.length) return `<div class="selection-empty"><div class="selection-empty-icon"><svg class="ico"><use href="#i-bag"/></svg></div><strong>هنوز عطری انتخاب نکردی!</strong><p>عطرهایی که دوست داری رو از گرید به جعبه‌ات اضافه کن.</p></div>`;
-  return selected.map(id => selectedRowTemplate(getProduct(id))).join('');
+  if (!selected.length && !fixedPids.length) return `<div class="selection-empty"><div class="selection-empty-icon"><svg class="ico"><use href="#i-bag"/></svg></div><strong>هنوز عطری انتخاب نکردی!</strong><p>عطرهایی که دوست داری رو از گرید به جعبه‌ات اضافه کن.</p></div>`;
+  return fixedPids.map(id => selectedRowTemplate(getProduct(id), true)).concat(
+    selected.map(id => selectedRowTemplate(getProduct(id)))).join('');
 }
 
 function renderSelection() {
@@ -293,8 +305,13 @@ function toggleProduct(id) {
   if (!canEditSelection()) return;
   id = String(id);
   const item = getProduct(id);
-  if (!item) return;
+  if (!item || fixedHas(id)) return;
   const i = selected.indexOf(id);
+  if (isQuestionnaireSelection) {
+    if (i < 0 && (selected.length >= MAX_TESTERS || unavailablePids.has(id))) return;
+    void saveDraft(i < 0 ? [...selected, id] : selected.filter(pid => pid !== id), id, i < 0);
+    return;
+  }
   if (i >= 0) {
     selected.splice(i, 1);
     showToast(`«${cleanText(item.name).trimEnd()}» از جعبه انتخاب حذف شد.`);
@@ -314,6 +331,38 @@ function toggleProduct(id) {
   }
   if (i < 0 && selectedHas(id)) {
     $('#productGrid').dispatchEvent(new CustomEvent('tester:product-added', {detail: id}));
+  }
+}
+
+async function saveDraft(pids, id, adding) {
+  const focusInReview = $('#packReviewCards').contains(document.activeElement);
+  const focusInDetail = $('#perfumeDialog').open;
+  setSubmissionFeedback('');
+  flowBusy = true;
+  updateSelectionPage();
+  try {
+    applySelectionContext(await selectionApi('draft', {pids, revision: questionnaireSelection.flow_revision}));
+    if (adding && selectedHas(id) && selectionState === 'pending') {
+      $('#productGrid').dispatchEvent(new CustomEvent('tester:product-added', {detail: id}));
+    }
+  } catch (error) {
+    await recoverFlowContext();
+    const message = error.status ? error.message : 'ذخیرهٔ انتخاب ممکن نشد. دوباره تلاش کن.';
+    if (focusInReview) setSubmissionFeedback(message);
+    else showToast(message);
+    if (error.code === 'products_unavailable' && selectionState === 'pending') await loadCatalog();
+  } finally {
+    flowBusy = false;
+    updateSelectionPage();
+    if (selectionState === 'pending') {
+      if (focusInReview && $('#packReviewDialog').open) {
+        ($('[data-remove]:enabled', $('#packReviewCards')) || $('#packReviewCards')).focus({preventScroll:true});
+      } else if (focusInDetail && $('#perfumeDialog').open) {
+        $('#perfumeSelect').focus({preventScroll:true});
+      } else {
+        $(`[data-toggle="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+      }
+    }
   }
 }
 
@@ -397,14 +446,15 @@ function renderPerfumeDetails(item) {
 function syncPerfumeSelection() {
   if (!$('#perfumeDialog').open || perfumeId === null) return;
   const item = getProduct(perfumeId);
-  const isSelected = selectedHas(perfumeId);
-  const full = !canEditSelection() || ((selected.length >= MAX_TESTERS || unavailablePids.has(perfumeId)) && !isSelected);
+  const fixed = fixedHas(perfumeId);
+  const isSelected = fixed || selectedHas(perfumeId);
+  const full = fixed || !canEditSelection() || ((selected.length >= MAX_TESTERS || unavailablePids.has(perfumeId)) && !isSelected);
   const button = $('#perfumeSelect');
   button.disabled = full;
   button.classList.toggle('is-selected', isSelected);
   button.setAttribute('aria-pressed', String(isSelected));
-  button.setAttribute('aria-label', `${isSelected ? 'حذف' : 'افزودن'} ${item.name} ${isSelected ? 'از انتخاب‌ها' : 'به تسترهای من'}`);
-  button.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#${isSelected ? 'i-check' : 'i-plus'}"/></svg>${isSelected ? 'حذف از انتخاب‌ها' : unavailablePids.has(perfumeId) ? 'فعلاً قابل انتخاب نیست' : full ? `ظرفیت ${farsiNumber(MAX_TESTERS)} تستر تکمیل است` : 'افزودن به تسترهای من'}`;
+  button.setAttribute('aria-label', fixed ? 'در پک پیشنهادی' : `${isSelected ? 'حذف' : 'افزودن'} ${item.name} ${isSelected ? 'از انتخاب‌ها' : 'به تسترهای من'}`);
+  button.innerHTML = `<svg class="ico" aria-hidden="true"><use href="#${isSelected ? 'i-check' : 'i-plus'}"/></svg>${fixed ? 'در پک پیشنهادی' : isSelected ? 'حذف از انتخاب‌ها' : unavailablePids.has(perfumeId) ? 'فعلاً قابل انتخاب نیست' : full ? `ظرفیت ${farsiNumber(MAX_TESTERS)} تستر تکمیل است` : 'افزودن به تسترهای من'}`;
   $('#perfumeSelectionStatus').textContent = `${isSelected ? 'در انتخاب‌های شما · ' : ''}${farsiNumber(selected.length)} از ${farsiNumber(MAX_TESTERS)} تستر انتخاب شده`;
 }
 
@@ -827,6 +877,34 @@ function updateSelectionPage() {
   renderSelection();
   renderCatalog(false);
   updateSelectionCountdown();
+  if (isQuestionnaireSelection) document.dispatchEvent(new Event('tester:selection-state'));
+}
+
+function restoreFlowSelections(selection, total) {
+  const {customer_count: capacity, matcher_count: matcherCount, status, flow_stage: stage} = selection;
+  if (selection.flow_version !== 2 || !Number.isSafeInteger(capacity) || capacity < 1
+      || !Number.isSafeInteger(matcherCount) || matcherCount < 0 || matcherCount + capacity !== total
+      || !['not_started', 'questionnaire', 'matching', 'customer_selection', 'confirmation', 'completed'].includes(stage)
+      || !Number.isSafeInteger(selection.flow_revision)) throw new Error('Invalid questionnaire flow');
+  if (selection.availability === 'active' && ['questionnaire', 'matching'].includes(stage)
+      && (!Array.isArray(selection.questions) || !selection.questions.length)) throw new Error('Missing questionnaire');
+  questionnaireSelection = selection;
+  MAX_TESTERS = capacity;
+  if (status === 'submitted') {
+    fixedPids = [];
+    return;
+  }
+  const customerPids = selection.customer?.selected_pids || [];
+  fixedPids = selection.matcher?.selected_pids || [];
+  selected.splice(0, selected.length, ...customerPids);
+  for (const part of [selection.matcher, selection.customer]) {
+    part?.selected_pids?.forEach((pid, i) => {
+      if (!getProduct(pid)) {
+        productsByPid.set(pid, {pid, name: part.selected_names?.[i] || pid});
+        if (catalogState === 'ready') unavailablePids.add(pid);
+      }
+    });
+  }
 }
 
 function applySelectionContext(data) {
@@ -849,7 +927,8 @@ function applySelectionContext(data) {
   const availability = data.selection.availability;
   if (!['active', 'expired', 'awaiting_sms', 'review_required', 'submitted'].includes(availability)) throw new Error('Invalid window');
   if (availability === 'active' && (!Number.isFinite(data.selection.remaining_seconds) || data.selection.remaining_seconds <= 0)) throw new Error('Invalid window');
-  if (status !== 'submitted') MAX_TESTERS = data.order.tester_count;
+  if (isQuestionnaireSelection) restoreFlowSelections(data.selection, data.order.tester_count);
+  else if (status !== 'submitted') MAX_TESTERS = data.order.tester_count;
   $$('[data-tester-count]').forEach(node => { node.textContent = farsiNumber(data.order.tester_count); });
   selectionDeadline = performance.now() + Math.max(0, (data.selection.remaining_seconds || 0) * 1000 - (data.requestDurationMs || 0));
   selectionState = status === 'submitted' ? 'submitted' : availability === 'active' ? 'pending' : availability;
@@ -867,26 +946,47 @@ function applySelectionContext(data) {
   checkSelectionDeadline();
 }
 
+function setContextError(error, recovering = false) {
+  selectionState = recovering ? 'uncertain' : 'error';
+  const message = error.message === 'API request failed' || !error.status
+    ? 'ارتباط با سرویس برقرار نشد. لطفاً دوباره وضعیت سفارش را بررسی کنید.' : error.message;
+  $('#orderState').innerHTML = `<strong>${recovering ? 'وضعیت ثبت هنوز مشخص نیست' : 'دریافت سفارش ممکن نشد'}</strong><p>${escapeHtml(message)}</p>
+    <button type="button" id="retrySelectionContext">بررسی دوباره</button>`;
+  updateSelectionPage();
+}
+
+async function recoverFlowContext() {
+  try {
+    applySelectionContext(await selectionApi('context'));
+  } catch (error) {
+    setContextError(error);
+  }
+}
+
 async function loadSelectionContext() {
-  if (contextBusy || submitBusy) return;
+  if (contextBusy || submitBusy || flowBusy) return;
   contextBusy = true;
   const recovering = selectionState === 'uncertain';
-  if (!recovering) selectionState = 'loading';
+  if (!recovering && (!isQuestionnaireSelection || selectionState !== 'pending')) selectionState = 'loading';
   $('#orderState').textContent = 'در حال بررسی وضعیت سفارش…';
   updateSelectionPage();
   try {
     const data = await selectionApi('context');
     applySelectionContext(data);
-    if (selectionState === 'pending' && catalogState !== 'ready') await loadCatalog();
-    if (selectionState === 'pending' && catalogState === 'ready') void loadPersonalRecommendations();
+    if (!isQuestionnaireSelection && selectionState === 'pending' && catalogState !== 'ready') await loadCatalog();
+    if (!isQuestionnaireSelection && selectionState === 'pending' && catalogState === 'ready') void loadPersonalRecommendations();
   } catch (error) {
-    selectionState = recovering ? 'uncertain' : 'error';
-    const message = error.message === 'API request failed' || !error.status
-      ? 'ارتباط با سرویس برقرار نشد. لطفاً دوباره وضعیت سفارش را بررسی کنید.' : error.message;
-    $('#orderState').innerHTML = `<strong>${recovering ? 'وضعیت ثبت هنوز مشخص نیست' : 'دریافت سفارش ممکن نشد'}</strong><p>${escapeHtml(message)}</p>
-      <button type="button" id="retrySelectionContext">بررسی دوباره</button>`;
-    updateSelectionPage();
-  } finally { contextBusy = false; }
+    setContextError(error, recovering);
+  } finally {
+    contextBusy = false;
+    if (isQuestionnaireSelection) updateSelectionPage();
+  }
+}
+
+function setSubmissionFeedback(message) {
+  const feedback = $(isQuestionnaireSelection ? '#packReviewStatus' : '#submissionMessage');
+  feedback.textContent = message;
+  feedback.hidden = !message;
 }
 
 function showSubmissionSuccess() {
@@ -895,11 +995,12 @@ function showSubmissionSuccess() {
   $('#modalSelected').innerHTML = submittedNames.map(name => `<li>${escapeHtml(name)}</li>`).join('');
   $('#modalDone').textContent = 'مشاهده انتخاب‌های ثبت‌شده';
   $('#modalBack').hidden = true;
-  $('#submissionMessage').hidden = true;
+  setSubmissionFeedback('');
 }
 
 async function submitSelection() {
   if (submitBusy || !isSelectionPage || !['pending', 'uncertain'].includes(selectionState) || selected.length !== MAX_TESTERS) return;
+  if (isQuestionnaireSelection && (flowBusy || contextBusy || questionnaireSelection?.flow_stage !== 'confirmation')) return;
   if (deadlinePassed()) { checkSelectionDeadline(); await loadSelectionContext(); return; }
   submissionPids = submissionPids || [...selected];
   submitBusy = true;
@@ -908,7 +1009,7 @@ async function submitSelection() {
   $('#modalDone').textContent = 'در حال ثبت انتخاب‌ها…';
   $('#closeModal').disabled = true;
   $('#modalBack').disabled = true;
-  $('#submissionMessage').hidden = true;
+  setSubmissionFeedback('');
   updateSelectionPage();
   try {
     const result = await selectionApi('submit', { pids: submissionPids });
@@ -923,8 +1024,7 @@ async function submitSelection() {
       applySelectionContext(result);
       if (selectionState === 'submitted') showSubmissionSuccess();
       else if (selectionState === 'pending') {
-        $('#submissionMessage').textContent = error.status ? error.message : 'ثبت انجام نشده است. اتصال را بررسی کنید و دوباره تلاش کنید.';
-        $('#submissionMessage').hidden = false;
+        setSubmissionFeedback(error.status ? error.message : 'ثبت انجام نشده است. اتصال را بررسی کنید و دوباره تلاش کنید.');
         $('#modalDone').textContent = 'تلاش دوباره برای ثبت';
         if (error.code === 'products_unavailable') {
           // Keep existing picks visible so unavailable products can be removed.
@@ -933,8 +1033,7 @@ async function submitSelection() {
       }
     } catch {
       selectionState = error.code === 'selection_expired' || deadlinePassed() ? 'expired' : 'uncertain';
-      $('#submissionMessage').textContent = 'نتیجهٔ ثبت مشخص نیست. انتخاب‌ها تا بررسی وضعیت قفل هستند؛ دوباره تلاش کنید.';
-      $('#submissionMessage').hidden = false;
+      setSubmissionFeedback('نتیجهٔ ثبت مشخص نیست. انتخاب‌ها تا بررسی وضعیت قفل هستند؛ دوباره تلاش کنید.');
       $('#modalDone').textContent = 'بررسی وضعیت و تلاش دوباره';
       $('#orderState').innerHTML = '<strong>در انتظار تأیید وضعیت ثبت</strong><p>انتخاب‌ها تا بررسی نتیجه قابل تغییر نیستند.</p><button type="button" id="retrySelectionContext">بررسی وضعیت ثبت</button>';
     }

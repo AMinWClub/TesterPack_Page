@@ -1,13 +1,11 @@
-# Questionnaire selection flow — backend phase
+# Production questionnaire selection flow
 
 ## Deployment status
 
-The existing frontend and matcher are unchanged. Leave
-`TESTER_SELECTION_FLOW_VERSION=1` (the default) in production until the v2 UI and
-real matcher are ready. Version 1 retains the current full manual selection;
-new version-1 links also record their first validated context request. Version 2
-is available for isolated development/API tests only. Do not issue v2 links to
-customers yet: no matching algorithm or questionnaire UI has been connected.
+Version 1 remains the default and keeps the existing full manual selection UI.
+Version 2 uses the same SMS link format and serves the questionnaire UI at that
+link. The standalone `/catalog-v2` remains a read-only matcher preview with JSON
+export. It uses a randomly generated form and never records a customer selection.
 
 The link's `flow_version` and total `required_count` are frozen on initial issuance
 (`ensure_selection`, `$setOnInsert`). Existing links without a version are treated
@@ -15,12 +13,17 @@ as the historical flow; no migration is performed. Changing the environment does
 not upgrade/downgrade already issued links. New v2 links store `customer_count =
 ceil(total/2)` and `matcher_count = floor(total/2)`; the customer gets the extra
 slot for odd totals. With a total of 1, the matcher is skipped after the form.
-The original `TESTER_SELECTION_COUNT` bounds (1–498) remain unchanged.
+New v2 links accept a total of 1–21 (at most ten matcher slots). Version 1
+continues to accept the original range of 1–498.
 
-No Cron schedule, release algorithm, selection deadline, frontend or
-`preprocess_orders` contract changes. The only Cron-side code change is stamping
-new selection documents at issuance. Restart/redeploy the API after applying.
-The next Cron invocation uses the new issuance code. No new dependency is needed.
+Deploy the API and worker with `TESTER_SELECTION_FLOW_VERSION=1`. Set the
+intended `APP_ENV` and import bank v2 as shown below. In staging, verify a newly
+issued link can load its assigned form, match against eligible stock, and submit
+the combined pack. To opt in for new production links, set
+`TESTER_SELECTION_FLOW_VERSION=2` for the process that issues links and keep
+`TESTER_SELECTION_COUNT` at 21 or less. Reverting the setting to 1 changes future
+issuance. Already-issued v2 links still require the v2-capable API. The existing
+Cron schedule, release rules, deadlines, collections and indexes apply.
 
 ## Bank and assignment
 
@@ -79,16 +82,18 @@ All calls use JSON POST and the existing bearer-by-link token. The `context`
 response is unchanged for v1; for v2 the `selection` object additionally contains
 `flow_version`, `flow_stage`, `flow_revision`, split capacities, and saved
 questionnaire/matcher/customer data as applicable. An active v2 context includes
-`questions` with the assigned question definitions/options. The matcher PIDs in
-`selection.matcher.selected_pids` are the exclusion list the future UI must remove
-from the shared catalog; the backend rejects them even if a client sends them.
-The public cached catalog itself remains unchanged.
+`questions` with the assigned definitions and options. The UI restores those
+questions, saved answers, and the customer draft from context. Matcher items appear
+as fixed cards inside the pack. Catalog entries for those items, including known
+alias PIDs, are disabled. The backend enforces the same exclusion on drafts and
+submission. The customer counter uses only the manual capacity.
 
 | Endpoint | Body (in addition to `token`) | Behavior |
 |---|---|---|
 | `context` | none | First open, lazy assignment, recover state |
 | `questionnaire/answer` | `revision`, `question_id`, `value` | Save a valid answer for an assigned question |
-| `questionnaire/complete` | `revision` | Require all six valid answers, lock them, move to matching |
+| `questionnaire/complete` | `revision` | Lock the six answers and profile, run matching, return current context |
+| `match` | `revision` | Retry a pending match or return the already-completed selection |
 | `draft` | `revision`, `pids` | Save entire current customer draft, including empty list |
 | `submit` | `pids` | For v2, customer PIDs only, exactly matching the full saved draft; for v1, same full pack as before |
 
@@ -100,34 +105,35 @@ or selections. Mutating a locked form is forbidden. `draft` rejects duplicate ID
 invalid/out-of-stock catalog products and matcher-owned products. A full draft
 moves to `confirmation`; a subsequent removal reopens customer_selection.
 
-## Matcher integration seam (server only)
+## Matching, persistence and retry
 
-There is deliberately no public route to post matcher output and no random/old
-matcher fallback. After completion, an actual matcher will use:
+`questionnaire/complete` saves the profile and answer revision before running
+Matcher v1.2. The coordinator reads trusted inputs through `matcher_input()`, uses
+the shared perfume feature cache and targeted eligible-stock queries, and writes
+the full allocation using `store_matcher_result()`. See the [mapping
+contract](QUESTIONNAIRE_MAPPING.md) and [pack allocation rules](PACK_MATCHER.md).
 
-```python
-from app.services.questionnaire.flow import matcher_input, store_matcher_result
+The existing `tester_selections.matcher` object records the matcher version,
+mapping and pack versions and SHA-256 fingerprints, allocation version, profile,
+answer revision, original and allocated pack IDs, allocated pack score, fallback
+reasons, signal and group counts, actual PIDs, source slots, substitutions, known
+alias PIDs, names, and completion time. Full rankings and per-perfume scores are
+transient. The public matcher object contains status, selected PIDs and names,
+completion time, and alias PIDs the catalog must disable.
 
-# Trusted server code, with a valid token and latest context revision.
-inputs = await matcher_input(db, settings, token, revision)
-# TODO: implement the real matcher with inputs["profile"], inputs["required_count"],
-# etc. Version-1 bank assignments have profile=None and require explicit handling.
-# Do NOT use placeholder results in production.
-# Once the matcher has produced a real result:
-# await store_matcher_result(db, settings, token, inputs["flow_revision"],
-#     answer_revision=inputs["answer_revision"], version="real-model-version", pids=chosen_pids)
-```
+A 30-second MongoDB lease limits concurrent matching attempts. The committed
+write checks lease ownership, revisions, stage and deadline in the same selection
+document. A lost response can be recovered through context or a repeated
+`match`, which returns the saved result. During an active attempt, a competing
+request can receive `matching_in_progress` (409). A temporary data or stock
+failure returns a retryable 503 and retains the locked answers and profile.
+Refreshing at the matching stage restores the retry panel. The existing flow
+handles expired, awaiting-SMS, invalid, and completed links.
 
-See [QUESTIONNAIRE_MAPPING.md](QUESTIONNAIRE_MAPPING.md) for the profile contract.
-The internal result writer checks the exact count, uniqueness, answer revision,
-stage and effective deadline. One result is committed; concurrent or stale
-results cannot overwrite it. Both halves are currently validated against the
-existing eligible tester catalog; the future matcher candidate universe has not
-been specified. If a matcher pick becomes unavailable, final submission fails
-closed with `products_unavailable`; no automatic replacement is implemented.
-Define the real candidate/replacement/error policy with the matcher phase. A
-failed/unimplemented matcher leaves the v2 flow in `matching`; production must
-remain on v1 until those decisions and the UI are implemented.
+Previously assigned bank-v1 forms retain their original questions and saved
+answers. Those forms lack the anchored v2 profile. A nonzero-capacity link in that
+state returns `unsupported_matcher_setup` if matching is requested and requires
+support review.
 
 ## Final write and recovery
 
@@ -154,10 +160,15 @@ TESTER_RUN_QUESTIONNAIRE_FLOW_INTEGRATION=1 python -m unittest tests.test_questi
 ```
 
 The integration suite creates/drops a UUID-named test database, never the configured
-application DB. Test fixture matcher results are intentionally synthetic and exist
-only in tests. Historical regression fixtures explicitly omit the version field to
-preserve tests of pre-deployment behavior. New link issuance and first-open behavior
-have separate tests.
+application DB. It uses the real matcher and synthetic stock and fragrance features.
+Historical regression fixtures omit the version field to exercise pre-deployment
+links. To exercise both screen sizes and verify restoration and receipt rendering:
+
+```bash
+python -m tests.selection_preview --port 8791 --flow-v2
+# In a second terminal:
+node tests/test_questionnaire_frontend.cjs
+```
 
 
 ## Performance follow-up

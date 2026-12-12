@@ -54,7 +54,7 @@ change the schedule algorithm for a version already used. A changed scheduling
 algorithm must be introduced with explicit version handling that preserves old
 assignments. Back up both collections together.
 
-## Allocation service (future integration)
+## Saved questionnaire assignment
 
 ```python
 from app.services.questionnaire.repository import get_or_assign
@@ -65,13 +65,13 @@ form = await get_or_assign(db, order_id)
 
 This is an internal service, not an authentication or order-validation boundary.
 The caller is responsible for validating the existing linked order and window.
-Call it when an eligible customer actually requests the questionnaire, not when
-an SMS is sent or on preview pages. No such call is wired into Phase 1. It returns
+The first active Flow v2 context calls it after validating the token and window.
+It returns
 `order_id`, `questionnaire_version`, `sequence`, `question_ids`, `created_at`, and
 six ordered question definitions with options. The order ID is a BSON ObjectId;
-future public routes should serialize only the intended public fields, not expose
-internal sequence or order identifiers unnecessarily. Existing assignments win over
-any newly requested version. Responses and perfume selection remain future work.
+the public context exposes the assigned questions and saves responses against
+their option values. Existing assignments take precedence over a newly requested
+version. See the [selection flow](QUESTIONNAIRE_FLOW.md) for matching and submission.
 
 Allocation uses the last committed sequence for the chosen version and attempts one
 atomic insert claiming both the order and sequence. A collision reads the order

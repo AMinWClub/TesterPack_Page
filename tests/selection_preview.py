@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
+from unittest.mock import patch
 
 import uvicorn
 from fastapi import FastAPI
@@ -20,11 +21,17 @@ from pymongo import AsyncMongoClient
 
 from app.catalog import CatalogCache, router as catalog_router
 from app.config import MONGODB_DB_NAME, MONGODB_TIMEOUT_MS, MONGODB_URI
+from app import selection_config
 from app.selection_config import TESTER_SELECTION_COUNT
-from app.main import FRONTEND, frontend, health
+from app.main import FRONTEND, catalog_preview, frontend, health, selection_frontend
 from app.selections import router as selection_router
 from app.selection_security import SelectionSecurity
+from app.services.matcher.pack_catalog import PackCatalog
+from app.services.matcher.pack_preview import router as pack_preview_router
+from app.services.questionnaire.bank import read_bank
+from app.services.questionnaire.repository import import_bank
 from app.workers import tester_sms as worker
+from tests.test_questionnaire_flow_integration import seed_pack_stock
 from tests.test_selections import order, settings
 
 
@@ -102,7 +109,23 @@ async def lifespan(app):
                     "recommended_products": names, "tester_selection_submission_id": intent_id,
                 }})
             fixtures[scenario] = {"path": "/" + token, "order_id": fixture["id"], "phone": fixture["phone"]}
+        if getattr(app.state, "include_flow_v2", False):
+            await import_bank(db, read_bank())
+            await seed_pack_stock(db)
+            for scenario in ("flow_v2_mobile", "flow_v2_desktop", "flow_v2_expired"):
+                fixture = order(id="OR-TEST-" + scenario)
+                await db.preprocess_orders.insert_one(fixture)
+                with patch.object(selection_config, "TESTER_SELECTION_FLOW_VERSION", 2), patch.object(
+                    selection_config, "TESTER_SELECTION_COUNT", 6,
+                ):
+                    link = await worker.ensure_selection(db[worker.SELECTIONS], fixture["_id"], config)
+                await db[worker.NOTIFICATIONS].insert_one({
+                    "order_id": fixture["_id"], "status": "accepted",
+                    "accepted_at": datetime.now(timezone.utc) - timedelta(minutes=31 if scenario.endswith("expired") else 0),
+                })
+                fixtures[scenario] = {"path": "/" + link.rsplit("/", 1)[1], "order_id": fixture["id"]}
         app.state.db, app.state.catalog, app.state.selection_settings = db, CatalogCache(db), config
+        app.state.pack_catalog = PackCatalog(db)
         output = Path("test-artifacts/selection-preview.json")
         output.parent.mkdir(exist_ok=True)
         output.write_text(json.dumps({"database": name, "fixtures": fixtures}), encoding="utf-8")
@@ -138,17 +161,38 @@ async def set_preview_window(scenario, remaining_seconds):
         await client.close()
 
 
+async def set_preview_pack_stock(in_stock):
+    metadata = json.loads(Path("test-artifacts/selection-preview.json").read_text(encoding="utf-8"))
+    name = metadata["database"]
+    assert name.startswith("tester_selection_preview_") and name != MONGODB_DB_NAME
+    assert len(name.removeprefix("tester_selection_preview_")) == 32
+    assert "flow_v2_mobile" in metadata["fixtures"] and type(in_stock) is bool
+    client = AsyncMongoClient(MONGODB_URI, timeoutMS=MONGODB_TIMEOUT_MS)
+    try:
+        result = await client[name].products_api.update_many(
+            {"name": {"$regex": r"^Pack perfume [0-9]+$"}},
+            {"$set": {"variations.a.in_stock": in_stock}},
+        )
+        assert result.matched_count > 0
+    finally:
+        await client.close()
+
+
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(SelectionSecurity, requests_per_minute=300)
 app.include_router(catalog_router)
 app.include_router(selection_router)
+app.include_router(pack_preview_router)
 app.add_api_route("/", frontend, include_in_schema=False)
 app.add_api_route("/health", health, include_in_schema=False)
+app.add_api_route("/catalog-v2", catalog_preview, include_in_schema=False)
 app.mount("/frontend", StaticFiles(directory=FRONTEND), name="frontend")
-app.add_api_route("/{token:selection_token}", frontend, include_in_schema=False)
+app.add_api_route("/{token:selection_token}", selection_frontend, include_in_schema=False)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Disposable tester-selection preview; no SMS is sent.")
     parser.add_argument("--port", type=int, default=8789)
+    parser.add_argument("--flow-v2", action="store_true", help="Seed the bank, packs and Flow v2 browser fixtures.")
     args = parser.parse_args()
+    app.state.include_flow_v2 = args.flow_v2
     uvicorn.run(app, host="127.0.0.1", port=args.port)

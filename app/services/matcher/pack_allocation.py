@@ -1,0 +1,90 @@
+"""Allocate eligible stock from fixed packs without changing their rankings."""
+from random import SystemRandom
+
+from app.catalog import canonical_pid
+
+VERSION = "pack-allocation-v1"
+MAX_CAPACITY = 10
+BANDS = ("core", "near", "medium", "far")
+QUOTAS = (
+    (0, 0, 0, 0), (1, 0, 0, 0), (2, 0, 0, 0), (2, 1, 0, 0),
+    (2, 1, 1, 0), (2, 1, 1, 1), (3, 1, 1, 1), (3, 2, 1, 1),
+    (4, 2, 1, 1), (4, 2, 2, 1), (4, 2, 2, 2),
+)
+
+
+class AllocationUnavailable(ValueError):
+    """No eligible pack can satisfy the full capacity."""
+
+
+def allocate_pack(pack, capacity, scores, available, *, rng=None):
+    if type(capacity) is not int or not 1 <= capacity <= MAX_CAPACITY:
+        raise ValueError("Invalid matcher capacity")
+    rng = rng or SystemRandom()
+    pools = {band: [slot for slot in pack["slots"] if slot["band"] == band] for band in BANDS}
+    for band, slots in pools.items():
+        rng.shuffle(slots)
+        if band == "core":
+            slots.sort(key=lambda slot: (scores.get(slot["pid"]) is None, -(scores.get(slot["pid"]) or 0)))
+
+    pids, canonical = set(), set()
+    allocated = {band: [] for band in BANDS}
+
+    def reserve(slot, requested, replaced=None):
+        pid = slot["pid"]
+        identity = canonical_pid(slot["canonical_pid"])
+        if pid not in available or identity is None or pid in pids or identity in canonical:
+            return False
+        pids.add(pid)
+        canonical.add(identity)
+        allocated[requested].append({
+            "pid": pid, "canonical_pid": identity, "slot_id": slot["slot_id"],
+            "band": slot["band"], "requested_band": requested,
+            **({"replaced_slot_id": replaced["slot_id"], "replaced_pid": replaced["pid"]} if replaced else {}),
+        })
+        return True
+
+    def take(source, requested, replaced):
+        while pools[source]:
+            if reserve(pools[source].pop(0), requested, replaced):
+                return True
+        return False
+
+    quotas = dict(zip(BANDS, QUOTAS[capacity]))
+    missing = {}
+    for band, quota in quotas.items():
+        planned, pools[band] = pools[band][:quota], pools[band][quota:]
+        missing[band] = [slot for slot in planned if not reserve(slot, band)]
+        missing[band].extend([None] * (quota - len(planned)))
+    # Give every band first use of its own surplus before borrowing across bands.
+    for band in BANDS:
+        missing[band] = [slot for slot in missing[band] if not take(band, band, slot)]
+    for index, band in enumerate(BANDS):
+        nearest = sorted((i for i in range(len(BANDS)) if i != index), key=lambda other: (abs(index - other), other))
+        for slot in missing[band]:
+            if not any(take(BANDS[other], band, slot) for other in nearest):
+                raise AllocationUnavailable("Insufficient eligible stock in pack")
+    return [slot for band in BANDS for slot in allocated[band]]
+
+
+def allocate_ranked(result, packs, capacity, available, allowed_genders, *, rng=None):
+    by_id = {pack["pack_id"]: pack for pack in packs if pack["gender"] in allowed_genders}
+    ranking = {row["pack_id"]: row["score"] for row in result["ranking"]}
+    original = result["pack_id"]
+    for pack_id in dict.fromkeys((original, *ranking)):
+        if pack_id not in by_id:
+            continue
+        try:
+            slots = allocate_pack(by_id[pack_id], capacity, result["perfume_scores"], available, rng=rng)
+        except AllocationUnavailable:
+            continue
+        return pack_id, ranking[pack_id], slots
+    raise AllocationUnavailable("No ranked pack has enough eligible perfumes")
+
+
+def excluded_alias_pids(packs, slots):
+    canonical = {slot["canonical_pid"] for slot in slots}
+    actual = {slot["pid"] for slot in slots}
+    aliases = {slot["pid"] for pack in packs for slot in pack["slots"]
+               if canonical_pid(slot["canonical_pid"]) in canonical}
+    return sorted((canonical | aliases) - actual)

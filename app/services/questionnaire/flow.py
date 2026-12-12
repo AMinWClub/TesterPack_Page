@@ -4,11 +4,16 @@ All mutations use the existing token and Mongo clock checks plus optimistic
 concurrency on the selection document. The existing submission intent is the
 only route that writes a customer's final products to the order collection.
 """
+from collections import Counter
 from copy import deepcopy
+from datetime import timedelta
+from uuid import uuid4
 
 from pymongo import ReturnDocument
 
 from app import selections as s
+from app.services.matcher import pack_allocation, pack_matching
+from app.services.matcher.pack_catalog import PackCatalog
 from .bank import QuestionnaireError
 from .mapping import build_profile
 from .flow_rules import complete_answers, split_capacity, valid_answer
@@ -36,7 +41,7 @@ def public_state(selection):
     ) if key in selection}
     if "matcher" in result:
         result["matcher"] = {k: v for k, v in result["matcher"].items() if k in (
-            "status", "version", "answer_revision", "selected_pids", "completed_at")}
+            "status", "selected_pids", "selected_names", "completed_at", "excluded_alias_pids")}
     return result
 
 
@@ -76,9 +81,9 @@ def write_guard(selection, window):
             '$expr': s.deadline_guard(window)}
 
 
-async def write_step(collections, selection, window, fields):
+async def write_step(collections, selection, window, fields, *, extra_guard=None):
     updated = await collections['selections'].find_one_and_update(
-        write_guard(selection, window),
+        {**write_guard(selection, window), **(extra_guard or {})},
         {'$set': {**fields, 'flow_revision': selection['flow_revision'] + 1},
          '$currentDate': {'updated_at': True}},
         return_document=ReturnDocument.AFTER, collation=s.SIMPLE)
@@ -109,8 +114,8 @@ async def initialize(db, collections, selection, window):
     return selection, form
 
 
-async def active_flow(db, settings, token, revision, stages):
-    collections, selection, order = await s.linked_order(db, settings, token)
+async def active_flow(db, settings, token, revision, stages, *, linked=None):
+    collections, selection, order = linked or await s.linked_order(db, settings, token)
     if not is_v2(selection) or selection['status'] != 'pending':
         s.fail(409, 'invalid_flow', 'این مرحله برای سفارش در دسترس نیست.')
     capacities(selection)
@@ -141,8 +146,11 @@ async def answer(db, settings, token, revision, question_id, value):
     return await s.context(db, settings, token, known_form=form)
 
 
-async def complete(db, settings, token, revision):
-    collections, selection, window = await active_flow(db, settings, token, revision, {'questionnaire'})
+async def complete(db, settings, token, revision, *, pack_catalog=None):
+    linked = await s.linked_order(db, settings, token)
+    if type(revision) is int and has_match_result(linked[1]):
+        return await s.context(db, settings, token)
+    collections, selection, window = await active_flow(db, settings, token, revision, {'questionnaire'}, linked=linked)
     form = await form_for(db, selection)
     questionnaire = deepcopy(selection['questionnaire'])
     if not complete_answers(form['questions'], questionnaire['answers']):
@@ -158,37 +166,125 @@ async def complete(db, settings, token, revision):
     if selection['matcher_count'] == 0:
         fields.update(flow_stage='customer_selection', matcher={**matcher, 'status': 'completed', 'version': 'none',
                       'selected_pids': [], 'completed_at': window['now']}, customer={'selected_pids': []})
-    await write_step(collections, selection, window, fields)
+    updated = await write_step(collections, selection, window, fields)
+    if updated['flow_stage'] == 'matching' and questionnaire['version'] == 2:
+        return await run_match(db, settings, token, updated['flow_revision'], pack_catalog=pack_catalog, known_form=form)
     return await s.context(db, settings, token, known_form=form)
 
 
-async def matcher_input(db, settings, token, revision):
-    """Trusted internal integration seam. No matching algorithm yet."""
-    _, selection, _ = await active_flow(db, settings, token, revision, {'matching'})
-    form = await form_for(db, selection)
+async def matcher_input(db, settings, token, revision, *, active=None, known_form=None):
+    """Read trusted saved answers and profile for the current matching revision."""
+    _, selection, _ = active or await active_flow(db, settings, token, revision, {'matching'})
+    form = known_form if known_form is not None and form_matches(selection, known_form) else await form_for(db, selection)
     q = selection['questionnaire']
     if not complete_answers(form['questions'], q['answers']):
         s.fail(409, 'inconsistent_flow', 'پرسشنامه نیاز به بررسی دارد.')
     return {'order_id': selection['order_id'], 'questionnaire_version': q['version'],
             'questions': form['questions'], 'answers': {k: v['value'] for k, v in q['answers'].items()},
             'answer_revision': q['revision'], 'flow_revision': revision, 'required_count': selection['matcher_count'],
-            'profile': deepcopy(selection.get('matcher', {}).get('profile'))}
+            'profile': deepcopy(selection.get('matcher', {}).get('profile')), 'form': form}
 
 
-async def store_matcher_result(db, settings, token, revision, *, answer_revision, version, pids):
+async def store_matcher_result(db, settings, token, revision, *, answer_revision, version, pids,
+                               metadata=None, lease_id=None, known_form=None):
     """Accept only an internally produced result; never wire this to a client route."""
     collections, selection, window = await active_flow(db, settings, token, revision, {'matching'})
     if (type(answer_revision) is not int or answer_revision != selection['questionnaire']['revision']
             or not isinstance(version, str) or not version.strip() or len(version) > 128):
         s.fail(422, 'invalid_matcher_result', 'نتیجه انتخاب اختصاصی معتبر نیست.')
     s.validate_pids(pids, selection['matcher_count'])
-    form = await form_for(db, selection)
-    # Temporary catalog eligibility boundary, same as the final write.
-    await s.product_names(db, pids)
+    form = known_form if known_form is not None and form_matches(selection, known_form) else await form_for(db, selection)
+    names = await s.product_names(db, pids)
+    matcher = {key: value for key, value in selection.get('matcher', {}).items() if key != 'lease'}
+    guard = {'matcher.lease.id': lease_id} if lease_id is not None else {'matcher.lease': {'$exists': False}}
     await write_step(collections, selection, window, {'flow_stage': 'customer_selection',
-        'matcher': {**selection.get('matcher', {}), 'status': 'completed', 'version': version, 'answer_revision': answer_revision,
-                    'selected_pids': pids, 'completed_at': window['now']}, 'customer': {'selected_pids': []}})
+        'matcher': {**matcher, **(metadata or {}), 'status': 'completed', 'version': version, 'answer_revision': answer_revision,
+                    'selected_pids': pids, 'selected_names': names, 'completed_at': window['now']},
+        'customer': {'selected_pids': []}}, extra_guard=guard)
     return await s.context(db, settings, token, known_form=form)
+
+
+def has_match_result(selection):
+    return is_v2(selection) and selection.get('matcher', {}).get('status') == 'completed'
+
+
+async def run_match(db, settings, token, revision, *, pack_catalog=None, known_form=None):
+    # A browser can repeat a request after losing its response. A committed
+    # matcher result is immutable, even when the caller's revision is stale.
+    linked = await s.linked_order(db, settings, token)
+    _, selection, _ = linked
+    if type(revision) is not int:
+        s.fail(422, 'invalid_revision', 'نسخهٔ درخواست معتبر نیست.')
+    if has_match_result(selection):
+        return await s.context(db, settings, token, known_form=known_form)
+
+    active = await active_flow(db, settings, token, revision, {'matching'}, linked=linked)
+    collections, selection, window = active
+    matcher = selection['matcher']
+    if not matcher.get('profile') or selection['matcher_count'] > pack_allocation.MAX_CAPACITY:
+        s.fail(409, 'unsupported_matcher_setup', 'تطبیق این سفارش نیاز به بررسی پشتیبانی دارد.')
+
+    # Independent of the public revision. A bounded database lease prevents
+    # duplicate work across API processes, including after a worker crash.
+    lease_id = uuid4().hex
+    selections = collections['selections']
+    claimed = await selections.find_one_and_update({
+        **write_guard(selection, window),
+        '$or': [{'matcher.lease': {'$exists': False}}, {'matcher.lease.expires_at': {'$lte': window['now']}}],
+    }, {'$set': {'matcher': {**matcher, 'lease': {'id': lease_id, 'expires_at': window['now'] + timedelta(seconds=30)}}}},
+        return_document=ReturnDocument.AFTER, collation=s.SIMPLE)
+    if claimed is None:
+        response = await s.context(db, settings, token, known_form=known_form)
+        if has_match_result(response['selection']):
+            return response
+        if response['selection']['availability'] == 'expired':
+            s.expired_error()
+        s.fail(409, 'matching_in_progress', 'در حال آماده‌سازی پک هستیم. کمی بعد دوباره بررسی کنید.')
+
+    saved = False
+    try:
+        inputs = await matcher_input(db, settings, token, revision, active=active, known_form=known_form)
+        profile = inputs['profile']
+        data = pack_matching.load_packs()
+        features = await (pack_catalog if pack_catalog is not None else PackCatalog(db)).get()
+        result = pack_matching.match(profile, data, features, include_scores=True)
+        allowed = profile['filters']['allowed_pack_genders']
+        candidates = sorted({slot['pid'] for pack in data['packs'] if pack['gender'] in allowed
+                             for slot in pack['slots']})
+        rows = await s.eligible_products(db, pids=candidates)
+        counts = Counter(s.canonical_pid(row.get('pid')) for row in rows)
+        available = {s.canonical_pid(row.get('pid')) for row in rows
+                     if counts[s.canonical_pid(row.get('pid'))] == 1
+                     and isinstance(row.get('name'), str) and row['name'].strip()}
+        pack_id, score, slots = pack_allocation.allocate_ranked(result, data['packs'], inputs['required_count'], available, allowed)
+        reasons = []
+        if result['fallback']:
+            reasons.append('no_informative_signals')
+        if pack_id != result['pack_id']:
+            reasons.append('matched_pack_unavailable')
+        response = await store_matcher_result(db, settings, token, revision, answer_revision=inputs['answer_revision'],
+            version=result['matcher_version'], pids=[slot['pid'] for slot in slots], lease_id=lease_id,
+            known_form=inputs['form'], metadata={
+                'mapping_version': profile['mapping_version'], 'mapping_sha256': profile['mapping_sha256'],
+                'pack_version': result['pack_version'], 'pack_sha256': result['pack_sha256'],
+                'allocation_version': pack_allocation.VERSION, 'matched_pack_id': result['pack_id'],
+                'allocated_pack_id': pack_id, 'pack_score': score, 'fallback': bool(reasons), 'fallback_reasons': reasons,
+                'informative_signal_count': result['informative_signal_count'], 'effective_group_count': result['effective_group_count'],
+                'allocations': slots, 'substitutions': [slot for slot in slots if 'replaced_slot_id' in slot
+                                                       or slot['band'] != slot['requested_band']],
+                'excluded_alias_pids': pack_allocation.excluded_alias_pids(data['packs'], slots),
+            })
+        saved = True
+        return response
+    except pack_allocation.AllocationUnavailable:
+        s.fail(503, 'pack_unavailable', 'موجودی پک مناسب کافی نیست. پاسخ‌ها حفظ شده‌اند؛ دوباره تلاش کنید.')
+    except (pack_matching.PackDataError, OSError, KeyError, ValueError):
+        s.fail(503, 'matcher_unavailable', 'آماده‌سازی پک موقتاً ممکن نیست. دوباره تلاش کنید.')
+    finally:
+        if not saved:
+            await selections.update_one(
+                {'_id': selection['_id'], 'flow_stage': 'matching', 'matcher.lease.id': lease_id},
+                {'$set': {'matcher': {key: value for key, value in matcher.items() if key != 'lease'}}}, collation=s.SIMPLE)
 
 
 async def draft(db, settings, token, revision, pids):
@@ -196,13 +292,14 @@ async def draft(db, settings, token, revision, pids):
     if not isinstance(pids, list) or len(pids) > selection['customer_count']:
         s.fail(422, 'invalid_count', 'تعداد انتخاب‌ها معتبر نیست.')
     s.validate_pids(pids, len(pids))
-    if set(pids) & set(selection['matcher']['selected_pids']):
+    matcher = selection['matcher']
+    if set(pids) & (set(matcher['selected_pids']) | set(matcher.get('excluded_alias_pids', []))):
         s.fail(422, 'duplicate_products', 'عطرهای انتخاب اختصاصی را دوباره انتخاب نکنید.')
     form = await form_for(db, selection)
     customer = deepcopy(selection['customer'])
     if customer['selected_pids'] != pids:
-        await s.product_names(db, pids)
-        customer.update(selected_pids=pids, updated_at=window['now'])
+        names = await s.product_names(db, pids)
+        customer.update(selected_pids=pids, selected_names=names, updated_at=window['now'])
         if pids:
             customer.setdefault('started_at', window['now'])
         if len(pids) == selection['customer_count']:
@@ -228,6 +325,8 @@ def final_pids(selection, pids):
         s.fail(409, 'inconsistent_flow', 'نتیجه انتخاب اختصاصی نیاز به بررسی دارد.')
     matcher_pids = matcher.get('selected_pids')
     s.validate_pids(matcher_pids, matcher_count)
+    if set(pids).intersection(matcher.get('excluded_alias_pids', [])):
+        s.fail(422, 'duplicate_products', 'عطرهای انتخاب اختصاصی را دوباره انتخاب نکنید.')
     combined = matcher_pids + pids
     s.validate_pids(combined, customer_count + matcher_count)
     return combined, {'matcher_pids': matcher_pids, 'customer_pids': pids}

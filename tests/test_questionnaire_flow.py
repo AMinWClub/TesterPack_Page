@@ -1,11 +1,14 @@
 """Synthetic flow tests using the existing in-memory selection fixtures."""
+import asyncio
 import copy
 import unittest
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from app import selection_config, selections as service
 from app.services.questionnaire import flow
+from app.services.matcher.pack_matching import load_packs
 from app.services.questionnaire.bank import LEGACY_BANK, Schedule, read_bank
 from app.services.questionnaire.anchors import AnchorSchedule
 from app.workers import tester_sms as worker
@@ -84,8 +87,10 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(data['answers']), 6)
         # This is a trusted synthetic result, not a real matcher or public route.
         await flow.store_matcher_result(self.db, self.config, self.token, data['flow_revision'],
-            answer_revision=data['answer_revision'], version='test-fixture', pids=['1', '2', '3'])
+            answer_revision=data['answer_revision'], version='test-fixture', pids=['1', '2', '3'],
+            metadata={'excluded_alias_pids': ['8']})
         self.assertEqual((await self.call('draft', revision=self.selection['flow_revision'], pids=['1']))[0], 422)
+        self.assertEqual((await self.call('draft', revision=self.selection['flow_revision'], pids=['8']))[0], 422)
         await self.step('draft', pids=['4'])
         self.assertNotIn('recommended_products', self.stored_order)
         self.assertEqual((await self.call())[1]['selection']['customer']['selected_pids'], ['4'])
@@ -170,7 +175,11 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_anchored_profile_internal_and_preserved(self):
         form = self.enable_v2(bank_version=2)
         self.assertEqual((await self.call())[0], 200)
-        result = await self.complete_form(form)
+        with patch.object(flow, 'run_match', side_effect=service.HTTPException(503, {'code': 'pack_unavailable'})):
+            for question in form['questions']:
+                await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
+            self.assertEqual((await self.call('questionnaire/complete', revision=self.selection['flow_revision']))[0], 503)
+        result = (await self.call())[1]['selection']
         self.assertNotIn('profile', result['matcher'])
         stored = copy.deepcopy(self.selection['matcher']['profile'])
         self.assertEqual(stored['filters']['allowed_pack_genders'], ['men'])
@@ -180,3 +189,104 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
             answer_revision=data['answer_revision'], version='test-only', pids=['1','2','3'])
         self.assertEqual(self.selection['matcher']['profile'], stored)
         self.assertNotIn('profile', (await self.call())[1]['selection']['matcher'])
+
+    def production_stock(self):
+        return [{'pid': pid, 'name': f'Test {pid}'} for pid in sorted({
+            slot['pid'] for pack in load_packs()['packs'] for slot in pack['slots']
+        })]
+
+    async def test_failed_production_match_retries_concurrently_and_keeps_result(self):
+        form = self.enable_v2(6, bank_version=2)
+        stock = self.production_stock()
+        features = {row['pid']: {'accord': {'woody': 1}} for row in stock}
+        cache = SimpleNamespace(get=AsyncMock(return_value=features))
+        entered, resume = asyncio.Event(), asyncio.Event()
+
+        async def hold_features():
+            entered.set()
+            await resume.wait()
+            return features
+
+        self.assertEqual((await self.call())[0], 200)
+        for question in form['questions']:
+            await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
+        self.fresh_catalog.return_value = []
+        with patch.object(flow, 'PackCatalog', return_value=cache):
+            failure = await self.call('questionnaire/complete', revision=self.selection['flow_revision'])
+            self.assertEqual((failure[0], failure[1]['detail']['code']), (503, 'pack_unavailable'))
+            revision = self.selection['flow_revision']
+            pending = copy.deepcopy(self.selection['matcher'])
+            saved_form = copy.deepcopy(self.selection['questionnaire'])
+            self.assertNotIn('selected_pids', pending)
+            self.assertNotIn('lease', pending)
+            self.assertIn('profile', pending)
+            self.fresh_catalog.return_value = stock
+            cache.get.side_effect = hold_features
+            winner = asyncio.create_task(self.call('match', revision=revision))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                concurrent = await self.call('match', revision=revision)
+                self.assertEqual((concurrent[0], concurrent[1]['detail']['code']), (409, 'matching_in_progress'))
+            finally:
+                resume.set()
+            status, body, _ = await winner
+            self.assertEqual(status, 200, body)
+            stored = copy.deepcopy(self.selection['matcher'])
+            self.assertEqual(self.selection['questionnaire'], saved_form)
+            self.assertEqual(stored['profile'], pending['profile'])
+            self.assertEqual(stored['answer_revision'], saved_form['revision'])
+            self.assertEqual(stored['version'], 'pack-matcher-v1.2')
+            self.assertEqual(stored['allocation_version'], 'pack-allocation-v1')
+            self.assertEqual(stored['mapping_sha256'], stored['profile']['mapping_sha256'])
+            self.assertEqual(len(stored['pack_sha256']), 64)
+            self.assertEqual(stored['selected_pids'], [row['pid'] for row in stored['allocations']])
+            self.assertEqual(len(stored['selected_pids']), 3)
+            self.assertTrue(stored['allocated_pack_id'].startswith('M'))
+            for key in ('mapping_version', 'pack_version', 'matched_pack_id', 'pack_score', 'fallback',
+                        'fallback_reasons', 'informative_signal_count', 'effective_group_count', 'completed_at', 'substitutions'):
+                self.assertIn(key, stored)
+            self.assertFalse({'ranking', 'perfume_scores', 'lease'} & stored.keys())
+            self.assertEqual(set(body['selection']['matcher']),
+                             {'status', 'selected_pids', 'selected_names', 'completed_at', 'excluded_alias_pids'})
+            self.assertEqual(body['selection']['flow_stage'], 'customer_selection')
+            self.assertEqual((await self.call('match', revision=revision))[0], 200)
+            self.assertEqual((await self.call('questionnaire/complete', revision=revision - 1))[0], 200)
+            self.assertEqual((await self.call())[0], 200)
+            self.assertEqual(self.selection['matcher'], stored)
+            self.assertEqual(cache.get.await_count, 2)
+
+    async def test_zero_matcher_capacity_skips_production_match(self):
+        form = self.enable_v2(1, bank_version=2)
+        await self.call()
+        with patch.object(flow, 'run_match', new_callable=AsyncMock) as match:
+            result = await self.complete_form(form)
+            match.assert_not_awaited()
+        self.assertEqual(result['flow_stage'], 'customer_selection')
+        self.assertEqual(result['matcher']['selected_pids'], [])
+        self.assertIn('profile', self.selection['matcher'])
+        await self.step('draft', pids=['1'])
+        self.assertEqual((await self.call('submit', pids=['1']))[0], 200)
+
+    async def test_match_rejects_client_data_and_expired_or_invalid_token(self):
+        self.enable_v2(bank_version=2)
+        self.assertEqual((await self.call('match', revision=0, pids=['1']))[0], 400)
+        self.assertEqual((await self.call('match', token='Invalid', revision=0))[0], 400)
+        self.freeze_window()
+        self.clock += timedelta(minutes=31)
+        self.assertEqual((await self.call('match', revision=0))[0], 410)
+
+    async def test_new_only_capacity_limit_does_not_change_legacy(self):
+        db = fixtures.FakeDatabase([])
+        old_id = fixtures.ObjectId()
+        with patch.object(selection_config, 'TESTER_SELECTION_FLOW_VERSION', 1), patch.object(selection_config, 'TESTER_SELECTION_COUNT', 22):
+            await worker.ensure_selection(db[worker.SELECTIONS], old_id, self.config)
+        with patch.object(selection_config, 'TESTER_SELECTION_FLOW_VERSION', 2), patch.object(selection_config, 'TESTER_SELECTION_COUNT', 22):
+            await worker.ensure_selection(db[worker.SELECTIONS], old_id, self.config)
+            with self.assertRaises(worker.WorkerConfigurationError):
+                await worker.ensure_selection(db[worker.SELECTIONS], fixtures.ObjectId(), self.config)
+        self.assertEqual(db[worker.SELECTIONS].documents[0]['required_count'], 22)
+        self.assertEqual(len(db[worker.SELECTIONS].documents), 1)
+        with patch.object(selection_config, 'TESTER_SELECTION_FLOW_VERSION', 2), patch.object(selection_config, 'TESTER_SELECTION_COUNT', 21):
+            await worker.ensure_selection(db[worker.SELECTIONS], fixtures.ObjectId(), self.config)
+        new = db[worker.SELECTIONS].documents[1]
+        self.assertEqual((new['required_count'], new['customer_count'], new['matcher_count']), (21, 11, 10))

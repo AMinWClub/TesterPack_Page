@@ -1,16 +1,44 @@
 """Real application routing and privacy headers; no database/network calls."""
 
+import hashlib
 import logging
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from app.main import app
+from app.workers.tester_sms import SELECTIONS, TOKEN_VERSION
 from app.selection_security import RedactSelectionAccessLog
 from tests.test_selections import request
 
 
 class SelectionRouteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_flow_version_chooses_private_shell_without_embedding_order_data(self):
+        token = "Cd83_-" * 3
+        find = AsyncMock(side_effect=[{"flow_version": 2}, {"flow_version": 1}, None])
+        initial = getattr(app.state, "db", None)
+        app.state.db = {SELECTIONS: SimpleNamespace(find_one=find)}
+        try:
+            status, body, headers = await request(app, "/" + token, method="GET")
+            self.assertEqual(status, 200)
+            self.assertIn(b'data-selection-mode="production"', body)
+            self.assertIn(b'id="previewQuestions">[]</script>', body)
+            self.assertIn(b'id="downloadMatch" class="preview-back" type="button" hidden', body)
+            self.assertNotIn(token.encode(), body)
+            self.assertEqual(headers["cache-control"], "no-store")
+            self.assertEqual(find.call_args.args[0], {
+                "token_hash": hashlib.sha256(token.encode()).hexdigest(), "token_version": TOKEN_VERSION,
+            })
+            self.assertEqual(find.call_args.kwargs["projection"], {"flow_version": 1, "_id": 0})
+            for _ in range(2):
+                self.assertNotIn(b'data-selection-mode="production"', (await request(app, "/" + token, method="GET"))[1])
+            preview = await request(app, "/catalog-v2", method="GET")
+            self.assertIn(b'data-selection-mode="preview"', preview[1])
+            self.assertNotIn(b'id="previewQuestions">[]</script>', preview[1])
+            self.assertEqual(find.await_count, 3)
+        finally:
+            app.state.db = initial
+
     async def test_root_token_page_and_refresh_have_private_headers_and_absolute_assets(self):
         token = "Ab09_-" * 3
         for _ in range(2):

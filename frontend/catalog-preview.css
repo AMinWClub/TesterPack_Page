@@ -361,7 +361,9 @@
 .catalog-preview .order-fields{padding:0;background:none;border:0}
 .catalog-preview .order-field{padding:6px 0 0;border:0;border-top:1px solid #f0ede7;min-width:0}
 .catalog-preview .order-field dt{font-size:10px}
-.catalog-preview #orderState{display:none}
+.catalog-preview[data-selection-mode="preview"] #orderState{display:none}
+.catalog-preview[data-selection-mode="production"] #orderState:not([hidden]){margin:24px auto}
+.catalog-preview #matchingPanel p{color:var(--navy);margin:0;text-align:center}
 .catalog-preview .question-progress i{background:#ece8df}
 .catalog-preview .question-progress i.is-current,.catalog-preview .question-progress i.is-answered{background:var(--gold)}
 .preview-question{font-size:clamp(15px,4vw,19px);font-weight:800;line-height:1.9;margin:10px 0;color:var(--ink);outline:none}

@@ -6,11 +6,24 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from app import selection_config, selections as service
-from app.services.questionnaire import flow, repository
+from app.services.matcher.pack_matching import load_packs
+from app.services.questionnaire import repository
 from app.services.questionnaire.bank import read_bank
 from app.workers import tester_sms as worker
 from tests import test_selections_integration as fixtures
 from tests.test_selections import order
+
+
+async def seed_pack_stock(db):
+    pids = {slot['pid'] for pack in load_packs()['packs'] for slot in pack['slots']}
+    await db.products_api.insert_many([
+        {'pid': pid, 'name': f'Pack perfume {pid}', 'vol_idx': 1, 'variations': {'a': {'in_stock': True}}}
+        for pid in sorted(pids)
+    ])
+    await db.fragrantica_products.insert_many([
+        {'pid': pid, 'mainAccords': [{'name': 'woody', 'strength': 75}]}
+        for pid in sorted(pids)
+    ])
 
 
 @unittest.skipUnless(os.getenv('TESTER_RUN_QUESTIONNAIRE_FLOW_INTEGRATION') == '1',
@@ -57,29 +70,53 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('recommended_products', await self.stored_order())
 
     async def test_full_split_and_unchanged_order_write(self):
+        await seed_pack_stock(self.db)
         status, body, _ = await self.call()
         self.assertEqual(status, 200)
         for q in body['selection']['questions']:
             await self.step('questionnaire/answer', question_id=q['question_id'], value=q['options'][0]['value'])
-        await self.step('questionnaire/complete')
-        data = await flow.matcher_input(self.db, self.config, self.token, (await self.selection())['flow_revision'])
-        self.assertEqual(data['profile']['filters']['allowed_pack_genders'], ['men'])
-        self.assertNotIn('profile', (await self.call())[1]['selection']['matcher'])
-        await flow.store_matcher_result(self.db, self.config, self.token, data['flow_revision'],
-            answer_revision=data['answer_revision'], version='test-only', pids=['1','2','3'])
+        result = await self.step('questionnaire/complete')
+        self.assertEqual(result['flow_stage'], 'customer_selection')
+        matcher = (await self.selection())['matcher']
+        self.assertEqual(matcher['profile']['filters']['allowed_pack_genders'], ['men'])
+        self.assertNotIn('profile', result['matcher'])
+        self.assertNotIn('pack_score', result['matcher'])
+        pids = matcher['selected_pids']
+        self.assertEqual(len(pids), 3)
+        self.assertEqual((await self.call('draft', revision=result['flow_revision'], pids=pids[:1]))[0], 422)
         await self.step('draft', pids=['4','5','6'])
         before = await self.stored_order()
         self.assertNotIn('recommended_products', before)
         self.assertEqual((await self.call('submit', pids=['4','5','6']))[0], 200)
         saved = await self.selection()
-        self.assertEqual(saved['selected_pids'], ['1','2','3','4','5','6'])
-        self.assertEqual(saved['selection_breakdown'], {'matcher_pids': ['1','2','3'], 'customer_pids': ['4','5','6']})
+        self.assertEqual(saved['selected_pids'], pids + ['4','5','6'])
+        self.assertEqual(saved['selection_breakdown'], {'matcher_pids': pids, 'customer_pids': ['4','5','6']})
         after = await self.stored_order()
-        self.assertEqual(after['recommended_products'], [p['name'] for p in self.rows[:6]])
+        self.assertEqual(after['recommended_products'], matcher['selected_names'] + [p['name'] for p in self.rows[3:6]])
         self.assertEqual(set(after) - set(before), {'recommended_products', service.ORDER_MARKER, service.ORDER_WRITTEN_AT})
         self.assertEqual((after['state'], after['tester_gender']), ('not_seen', 'تستر انتخابی'))
         self.assertEqual((await self.call('submit', pids=['4','5','6']))[0], 200)
         self.assertEqual(await self.stored_order(), after)
+
+    async def test_recovers_abandoned_matching_lease(self):
+        context = (await self.call())[1]['selection']
+        for question in context['questions']:
+            await self.step('questionnaire/answer', question_id=question['question_id'], value=question['options'][0]['value'])
+        revision = (await self.selection())['flow_revision']
+        status, response, _ = await self.call('questionnaire/complete', revision=revision)
+        self.assertEqual((status, response['detail']['code']), (503, 'matcher_unavailable'))
+        pending = await self.selection()
+        self.assertNotIn('selected_pids', pending['matcher'])
+        await self.db[worker.SELECTIONS].update_one({'_id': pending['_id']}, {
+            '$set': {'matcher.lease': {'id': 'abandoned', 'expires_at': datetime.now(timezone.utc) - timedelta(seconds=1)}},
+        })
+        await seed_pack_stock(self.db)
+        result = await self.step('match')
+        self.assertEqual(result['flow_stage'], 'customer_selection')
+        saved = await self.selection()
+        self.assertEqual(saved['questionnaire'], pending['questionnaire'])
+        self.assertNotIn('lease', saved['matcher'])
+        self.assertEqual((await self.call('match', revision=pending['flow_revision']))[0], 200)
 
     async def test_targeted_catalog_validation_keeps_exact_rules(self):
         products = self.db.products_api

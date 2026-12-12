@@ -24,5 +24,5 @@ def read_flow_version():
     return int(raw)
 
 
-# Only new links use this setting. Keep 1 until both UI and real matcher are ready.
+# Only newly issued links use this setting. Flow v2 is opt-in.
 TESTER_SELECTION_FLOW_VERSION = read_flow_version()

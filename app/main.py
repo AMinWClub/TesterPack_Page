@@ -2,22 +2,23 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pymongo import AsyncMongoClient
+from pymongo.errors import PyMongoError
 
 from app.config import APP_NAME, MONGODB_DB_NAME, MONGODB_TIMEOUT_MS, MONGODB_URI, TESTER_SELECTION_RATE_LIMIT_PER_MINUTE
 from app.selection_config import TESTER_SELECTION_COUNT
 from app.catalog import CatalogCache, router as catalog_router
 from app.services.matcher.pack_catalog import PackCatalog
 from app.services.matcher.pack_preview import router as pack_preview_router
-from app.selections import router as selection_router
+from app.selections import SIMPLE, router as selection_router, validate_token
 from app.googlesheetapi.routes import router as googlesheet_router
 from app.googlesheetapi.repository import close_mongo_clients
-from app.selection_security import SelectionSecurity, install_access_log_redaction
-from app.workers.tester_sms import WorkerConfigurationError, WorkerSettings
+from app.selection_security import PRIVATE_HEADERS, SelectionSecurity, install_access_log_redaction
+from app.workers.tester_sms import SELECTIONS, TOKEN_VERSION, WorkerConfigurationError, WorkerSettings
 
 
 @asynccontextmanager
@@ -80,11 +81,29 @@ async def frontend():
 @app.get("/catalog-v2", include_in_schema=False)
 async def catalog_preview():
     from app.catalog_preview import render_preview
-    from app.selection_security import PRIVATE_HEADERS
 
     return HTMLResponse(render_preview(TESTER_SELECTION_COUNT), headers=PRIVATE_HEADERS)
 
 
+async def selection_frontend(request: Request, token: str):
+    db = getattr(request.app.state, "db", None)
+    if db is not None:
+        try:
+            selection = await db[SELECTIONS].find_one(
+                {"token_hash": validate_token(token), "token_version": TOKEN_VERSION},
+                projection={"flow_version": 1, "_id": 0}, collation=SIMPLE,
+            )
+        except PyMongoError:
+            return HTMLResponse("سرویس انتخاب تستر موقتاً در دسترس نیست.",
+                                status_code=503, headers=PRIVATE_HEADERS)
+        if selection and selection.get("flow_version") == 2:
+            from app.catalog_preview import render_preview
+
+            return HTMLResponse(render_preview(TESTER_SELECTION_COUNT, production=True),
+                                headers=PRIVATE_HEADERS)
+    return await frontend()
+
+
 app.add_api_route("/frontend/index.html", frontend, methods=["GET"], include_in_schema=False)
 app.mount("/frontend", StaticFiles(directory=FRONTEND), name="frontend")
-app.add_api_route("/{token:selection_token}", frontend, methods=["GET"], include_in_schema=False)
+app.add_api_route("/{token:selection_token}", selection_frontend, methods=["GET"], include_in_schema=False)

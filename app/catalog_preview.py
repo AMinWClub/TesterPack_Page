@@ -1,4 +1,4 @@
-"""Read-only UI preview: independent of order tokens and persisted questionnaires."""
+"""Render the shared catalog design for preview and token-based selections."""
 import json
 from functools import lru_cache
 from pathlib import Path
@@ -21,13 +21,17 @@ def random_questions():
     return [schedule.by_id[qid] for qid in schedule.random_ids()]
 
 
-def render_preview(count):
+def render_preview(count, *, production=False):
     # Escape markup delimiters even inside inert application/json script content.
-    questions = json.dumps(random_questions(), ensure_ascii=False, separators=(",", ":"))
+    questions = json.dumps([] if production else random_questions(), ensure_ascii=False, separators=(",", ":"))
     questions = questions.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
     customer_count, _ = split_capacity(count)
     return (TEMPLATE.read_text(encoding="utf-8")
             .replace("__CUSTOMER_COUNT__", str(customer_count))
             .replace("__CUSTOMER_COUNT_FA__", str(customer_count).translate(FARSI_DIGITS))
             .replace("__TOTAL_COUNT_FA__", str(count).translate(FARSI_DIGITS))
+            .replace("__SELECTION_MODE__", "production" if production else "preview")
+            .replace("__LINK_LABEL__", "لینک اختصاصی شما" if production else "پیش‌نمایش کاتالوگ")
+            .replace("__ORDER_TITLE__", "اطلاعات سفارش" if production else "اطلاعات پک تستر (آزمایشی)")
+            .replace("__PREVIEW_ONLY__", "hidden" if production else "")
             .replace("__PREVIEW_QUESTIONS__", questions))

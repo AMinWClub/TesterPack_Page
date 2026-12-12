@@ -305,30 +305,37 @@ def worker_collections(db, settings: WorkerSettings) -> dict:
 
 async def ensure_selection(selections, order_id, settings: WorkerSettings) -> str:
     from app.selection_config import TESTER_SELECTION_COUNT, TESTER_SELECTION_FLOW_VERSION
-    from app.services.questionnaire.flow_rules import split_capacity
 
     flow = {"flow_version": TESTER_SELECTION_FLOW_VERSION}
+    unsupported_capacity = False
     if TESTER_SELECTION_FLOW_VERSION == 2:
+        from app.services.matcher.pack_allocation import MAX_CAPACITY
+        from app.services.questionnaire.flow_rules import split_capacity
+
         customer_count, matcher_count = split_capacity(TESTER_SELECTION_COUNT)
         flow.update(flow_stage="not_started", flow_revision=0, customer_count=customer_count, matcher_count=matcher_count)
+        unsupported_capacity = matcher_count > MAX_CAPACITY
 
     token = token_for_order(order_id, settings.token_secret)
     token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
-    try:
-        await selections.update_one({"order_id": order_id}, {"$setOnInsert": {
-            "order_id": order_id,
-            "token_hash": token_hash,
-            "token_version": TOKEN_VERSION,
-            "status": "pending",
-            "required_count": TESTER_SELECTION_COUNT,
-            **flow,
-            "created_at": datetime.now(timezone.utc),
-        }}, upsert=True)
-    except DuplicateKeyError:
-        # A simultaneous worker may have inserted the same order first.
-        pass
+    if not unsupported_capacity:
+        try:
+            await selections.update_one({"order_id": order_id}, {"$setOnInsert": {
+                "order_id": order_id,
+                "token_hash": token_hash,
+                "token_version": TOKEN_VERSION,
+                "status": "pending",
+                "required_count": TESTER_SELECTION_COUNT,
+                **flow,
+                "created_at": datetime.now(timezone.utc),
+            }}, upsert=True)
+        except DuplicateKeyError:
+            # A simultaneous worker may have inserted the same order first.
+            pass
     selection = await selections.find_one({"order_id": order_id})
     if not selection:
+        if unsupported_capacity:
+            raise WorkerConfigurationError("New Flow v2 selections require a matcher capacity of at most 10.")
         raise WorkerConfigurationError("Selection token allocation failed; check unique token/order indexes for a collision.")
     if selection.get("token_version") != TOKEN_VERSION or not hmac.compare_digest(
         selection.get("token_hash", ""), token_hash,

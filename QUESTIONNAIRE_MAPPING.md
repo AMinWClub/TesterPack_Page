@@ -1,9 +1,8 @@
 # Questionnaire mapping and profile contract
 
-This update does not implement the matcher. Candidate packs, catalog-field
-normalization, positive/negative scoring, signal deduplication, fallback,
-confidence, diversity, ranking, and replacement of unavailable picks remain
-responsibilities of the future matcher.
+The mapping defines how questionnaire choices become a server-side preference
+profile. The matcher consumes this profile to rank its versioned pack inventory.
+See [scoring and allocation](PACK_MATCHER.md).
 
 ## Files and deployment
 
@@ -56,7 +55,7 @@ eligibility with fresh random sampling, no database writes.
 
 ## Server-only profile interface
 
-For direct offline use (including a future matcher lab):
+For direct offline use:
 
 ```python
 from app.services.questionnaire.mapping import build_profile, load_mapping
@@ -82,26 +81,15 @@ In the real staged flow, `questionnaire/complete` stores this snapshot under
 `tester_selections.matcher.profile` atomically with locking answers. Partial
 answers continue to be saved exactly as before. The internal `matcher_input`
 returns `profile` alongside the existing `required_count`, questions, answers,
-order ID and revision fields. Legacy bank assignments have `profile=None`;
-the caller must explicitly handle them, not silently apply the new mapping.
+order ID and revision fields. Live matching reads this saved profile for both
+the initial attempt and retries. Legacy bank assignments have `profile=None`
+and keep their original questions and answers.
 
-```python
-from app.services.questionnaire.flow import matcher_input, store_matcher_result
-
-inputs = await matcher_input(db, settings, token, revision)
-# Your implementation chooses `pids` from the eligible pack/candidate policy.
-# inputs['profile'] is the stored snapshot, inputs['required_count'] is the
-# exact number of tester products to return, not a number of packs.
-# await store_matcher_result(db, settings, token, inputs['flow_revision'],
-#     answer_revision=inputs['answer_revision'], version='your-matcher-version', pids=pids)
-```
-
-The existing result writer preserves the snapshot and validates PIDs against
-the current tester catalog, count, uniqueness, revision and deadline. If the
-future pack universe differs from that catalog, revisit that eligibility
-boundary explicitly. No new public endpoint is added; public context excludes
-the internal profile. The preview remains local-only and does not persist
-answers or invoke a matcher. `preprocess_orders.recommended_products` is unchanged.
+The result writer preserves the profile and checks current catalog eligibility,
+count, uniqueness, revision and deadline. Public selection endpoints expose
+the assigned form and selectable products. The standalone preview exports the
+matcher diagnostics for a synthetic form without saving responses. See the
+[production flow](QUESTIONNAIRE_FLOW.md).
 
 ## Tests
 

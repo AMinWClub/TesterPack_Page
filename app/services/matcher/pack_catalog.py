@@ -1,4 +1,4 @@
-"""Batched, bounded cache for the read-only questionnaire preview."""
+"""Batched, bounded perfume feature cache shared by preview and live matching."""
 import asyncio
 from time import monotonic
 

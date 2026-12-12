@@ -24,7 +24,7 @@ class SelectionCollection(FakeCollection):
     async def find_one_and_update(self, query, update, **kwargs):
         await asyncio.sleep(0)
         # Mongo's direct array equality compares the whole array in order.
-        arrays = {key: value for key, value in query.items() if isinstance(value, list)}
+        arrays = {key: value for key, value in query.items() if not key.startswith("$") and isinstance(value, list)}
         remaining = {key: value for key, value in query.items() if key not in arrays}
         for document in self.documents:
             if matches(document, remaining) and all(document.get(key) == value for key, value in arrays.items()):

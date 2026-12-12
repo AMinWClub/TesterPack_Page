@@ -487,13 +487,13 @@ async def selection_recommendations(request: Request):
         fail(503, "database_unavailable", "پیشنهادهای شخصی فعلاً در دسترس نیستند.")
 
 
-async def handle_flow(request, operation, fields):
+async def handle_flow(request, operation, fields, **options):
     body = await read_body(request, fields={"token", "revision", *fields})
     settings = getattr(request.app.state, "selection_settings", None)
     if settings is None:
         fail(503, "configuration_unavailable", "سرویس انتخاب تستر موقتاً در دسترس نیست.")
     try:
-        return await operation(request.app.state.db, settings, **body)
+        return await operation(request.app.state.db, settings, **body, **options)
     except PyMongoError:
         logger.warning("Questionnaire flow database operation unavailable; reload context to recover.")
         fail(503, "database_unavailable", "ارتباط با سرویس برقرار نشد. وضعیت را دوباره بررسی کنید.")
@@ -506,7 +506,12 @@ async def questionnaire_answer(request: Request):
 
 @router.post("/questionnaire/complete")
 async def questionnaire_complete(request: Request):
-    return await handle_flow(request, flow.complete, set())
+    return await handle_flow(request, flow.complete, set(), pack_catalog=getattr(request.app.state, "pack_catalog", None))
+
+
+@router.post("/match")
+async def selection_match(request: Request):
+    return await handle_flow(request, flow.run_match, set(), pack_catalog=getattr(request.app.state, "pack_catalog", None))
 
 
 @router.post("/draft")

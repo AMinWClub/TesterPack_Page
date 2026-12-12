@@ -1,5 +1,6 @@
 (()=>{
 const $=id=>document.getElementById(id),pack=$('pack'),model=$('packModel'),intro=$('intro'),workspace=$('workspace'),bar=$('mobileSelectionBar'),startButton=$('startButton'),introSlot=$('introSlot'),dockSlot=$('dockSlot');
+const production = document.body.dataset.selectionMode === 'production';
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');let phase='intro',flight=null,resizeFrame=0;
 let packReview = null;
 function position(rect){pack.style.left=rect.left+'px';pack.style.top=rect.top+'px';pack.style.setProperty('--pack-w',rect.width+'px');pack.style.setProperty('--pack-h',rect.height+'px');}
@@ -40,9 +41,11 @@ function align() {
 }
 function schedule(){cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(align);}
 function finish(){phase='ready';flight=null;position(dockSlot.getBoundingClientRect());pack.classList.add('docked');pack.disabled=true;pack.tabIndex=-1;pack.setAttribute('aria-hidden','true');workspace.inert=false;bar.inert=false;const title=$('stageTitle');title.focus({preventScroll:true});}
-async function start(){if(phase!=='intro')return;phase='moving';const from=introSlot.getBoundingClientRect();startButton.disabled=true;pack.disabled=true;intro.inert=true;document.body.classList.add('started');
+async function start(){if(phase!=='intro'||(production && (selectionState!=='pending'||contextBusy)))return;phase='moving';const from=introSlot.getBoundingClientRect();startButton.disabled=true;pack.disabled=true;intro.inert=true;document.body.classList.add('started');
 // Keep the initial page visible long enough to fade, but remove it from layout for the next scene.
-if(!reduced.matches)await new Promise(r=>setTimeout(r,260));intro.hidden=true;workspace.hidden=false;bar.hidden=false;$('previewDock').hidden=false;window.scrollTo(0,0);
+if(!reduced.matches)await new Promise(r=>setTimeout(r,260));
+if(production && selectionState!=='pending'){phase='intro';return;}
+intro.hidden=true;workspace.hidden=false;bar.hidden=false;$('previewDock').hidden=false;window.scrollTo(0,0);
 // Calculate the final dock position without its entrance translation.
 const to=dockSlot.getBoundingClientRect();requestAnimationFrame(()=>{bar.classList.add('visible');workspace.classList.add('visible');});
 position(to);
@@ -367,12 +370,13 @@ function restorePackReview(review) {
 }
 
 async function openPackReview(opener) {
-  if (packReview) return;
+  if (packReview || (production && !['pending', 'uncertain'].includes(selectionState))) return;
   const review = {opener, motion: motionGroup(), status:'waiting', scrollX: window.scrollX, scrollY: window.scrollY};
   packReview = review;
 
   try {
     while (receivingPack) await receivingPack.settled;
+    if (packReview !== review) return;
     const dock = dockSlot.getBoundingClientRect();
     review.scrollX = window.scrollX;
     review.scrollY = window.scrollY;
@@ -393,6 +397,7 @@ async function openPackReview(opener) {
       await review.motion.play($('packDoor'), {transform:[front, reviewDoor]}, 300);
     }
 
+    if (packReview !== review) return;
     reviewDialog.classList.add('is-open');
     review.motion.cancel();
     review.status = 'open';
@@ -409,7 +414,7 @@ async function openPackReview(opener) {
 
 async function closePackReview() {
   const review = packReview;
-  if (!review || !reviewDialog.open || review.status === 'closing') return;
+  if (!review || !reviewDialog.open || review.status === 'closing' || (production && submitBusy)) return;
   const animate = review.status === 'open' && !reduced.matches && pack.animate;
   review.status = 'closing';
   reviewContents.hidden = true;
@@ -455,11 +460,10 @@ reviewCards.addEventListener('click', event => {
   }
 });
 
-// Read-only pack matcher preview; answers are sent only to the preview API.
 {
   const byId = $;
   const fa = n => Number(n).toLocaleString('fa-IR', {useGrouping:false});
-  const questions = JSON.parse(byId('previewQuestions').textContent);
+  let questions = JSON.parse(byId('previewQuestions').textContent);
   const answers = new Map();
   let step = 0;
   let matchResult = null;
@@ -471,13 +475,19 @@ reviewCards.addEventListener('click', event => {
   const continueButton = byId('continueToCatalog');
   const catalog = byId('previewCatalog');
   const progress = byId('questionProgress');
-  const capacity = Number(document.querySelector('meta[name="tester-selection-count"]').content);
+  let capacity = Number(document.querySelector('meta[name="tester-selection-count"]').content);
   const selectionProgress = byId('progressTrack');
   const drawerButton = byId('openDrawer');
   const remainingLabel = byId('mobileRemaining');
   const reviewSubmit = byId('submitPackReview');
   const reviewStatus = byId('packReviewStatus');
+  const matchingPanel = byId('matchingPanel');
+  const matchingStatus = byId('matchingStatus');
+  const retryMatcher = byId('retryMatcher');
   let reviewConfirmed = false;
+  let uiStage = null;
+  let transitioning = false;
+  let renderedRevision;
 
   function syncSelectionControls() {
     const complete = Number(selectionProgress.getAttribute('aria-valuenow')) === capacity;
@@ -486,19 +496,33 @@ reviewCards.addEventListener('click', event => {
     remainingLabel.hidden = complete;
     if (complete) remainingLabel.textContent = '';
     if (!complete) reviewConfirmed = false;
-    reviewSubmit.disabled = !complete || reviewConfirmed;
-    reviewStatus.textContent = reviewConfirmed ? 'انتخاب‌ها در این پیش‌نمایش تأیید شد.' : '';
+    reviewSubmit.disabled = !complete || (production
+      ? submitBusy || flowBusy || contextBusy || !['pending', 'uncertain'].includes(selectionState)
+        || questionnaireSelection?.flow_stage !== 'confirmation'
+      : reviewConfirmed);
+    if (production) {
+      reviewSubmit.textContent = submitBusy ? 'در حال ثبت…' : selectionState === 'uncertain' ? 'بررسی و ثبت دوباره' : 'ثبت انتخاب‌ها';
+      reviewBack.disabled = submitBusy;
+    } else {
+      reviewStatus.textContent = reviewConfirmed ? 'انتخاب‌ها در این پیش‌نمایش تأیید شد.' : '';
+    }
   }
   new MutationObserver(syncSelectionControls).observe(selectionProgress, {attributes:true, attributeFilter:['aria-valuenow']});
   syncSelectionControls();
   reviewSubmit.addEventListener('click', () => {
     if (!reviewDialog.open || reviewSubmit.disabled) return;
+    if (production) {
+      void submitSelection();
+      return;
+    }
     reviewConfirmed = true;
     syncSelectionControls();
     reviewBack.focus({preventScroll:true});
   });
 
   function showCatalog() {
+    if (production && !['pending', 'uncertain'].includes(selectionState)) return;
+    uiStage = 'catalog';
     selectionIntro.hidden = true;
     stageTitle.textContent = 'انتخاب رایحه‌های تو';
     byId('previewStageLabel').textContent = 'مرحله ۲ از ۲';
@@ -515,6 +539,7 @@ reviewCards.addEventListener('click', event => {
     pack.setAttribute('aria-label', 'مشاهده انتخاب‌ها');
     pack.setAttribute('aria-haspopup', 'dialog');
     pack.setAttribute('aria-controls', 'packReviewDialog');
+    if (production && catalogState !== 'ready') void loadCatalog();
     align();
     stageTitle.focus({preventScroll:true});
     const heading = stageTitle.getBoundingClientRect();
@@ -547,6 +572,189 @@ reviewCards.addEventListener('click', event => {
       cancel();
     }
   });
+
+  function showDockedWorkspace() {
+    intro.hidden = true;
+    intro.inert = true;
+    workspace.hidden = false;
+    workspace.classList.add('visible');
+    byId('previewDock').hidden = false;
+    bar.classList.add('visible');
+    document.body.classList.add('started');
+    if (phase === 'intro') finish();
+  }
+
+  function showMatching(message) {
+    questionStack.hidden = true;
+    stageHeading.hidden = true;
+    matchingPanel.hidden = false;
+    matchingPanel.setAttribute('aria-busy', String(flowBusy));
+    retryMatcher.disabled = flowBusy || contextBusy;
+    retryMatcher.hidden = flowBusy;
+    matchingStatus.textContent = message;
+  }
+
+  function syncProduction() {
+    const active = ['pending', 'submitting', 'uncertain'].includes(selectionState);
+    if (!active || !questionnaireSelection) {
+      syncSelectionControls();
+      if (packReview) restorePackReview(packReview);
+      intro.hidden = workspace.hidden = matchingPanel.hidden = catalog.hidden = pack.hidden = true;
+      byId('previewDock').hidden = true;
+      if (selectionState === 'submitted') byId('submittedTitle').focus({preventScroll:true});
+      return;
+    }
+    pack.hidden = false;
+    capacity = questionnaireSelection.customer_count;
+    byId('previewSelectionCount').querySelector('[data-tester-count]').textContent = fa(capacity);
+    syncSelectionControls();
+    const stage = questionnaireSelection.flow_stage;
+    if (transitioning) return;
+    if (uiStage === 'handoff') {
+      showDockedWorkspace();
+      return;
+    }
+    if (['questionnaire', 'matching'].includes(stage)) {
+      questions = questionnaireSelection.questions;
+      const saved = questionnaireSelection.questionnaire.answers;
+      if (renderedRevision !== questionnaireSelection.flow_revision) {
+        answers.clear();
+        for (const [id, entry] of Object.entries(saved)) answers.set(Number(id), entry.value);
+        if (renderedRevision === undefined) {
+          const firstUnanswered = questions.findIndex(question => !answers.has(question.question_id));
+          step = firstUnanswered < 0 ? questions.length - 1 : firstUnanswered;
+        }
+        renderedRevision = questionnaireSelection.flow_revision;
+        showQuestion();
+      }
+    }
+    if (stage === 'questionnaire') {
+      questionStack.hidden = false;
+      questionStack.inert = flowBusy || contextBusy;
+      stageHeading.hidden = false;
+      byId('totalCount').textContent = fa(capacity + questionnaireSelection.matcher_count);
+      if (!answers.size && phase === 'intro') {
+        intro.hidden = false;
+        intro.inert = false;
+        document.body.classList.remove('started');
+        startButton.disabled = pack.disabled = contextBusy;
+        align();
+      } else if (phase !== 'moving') {
+        showDockedWorkspace();
+      }
+      uiStage = 'questionnaire';
+    } else if (stage === 'matching') {
+      showDockedWorkspace();
+      if (uiStage !== 'matching' || matchingPanel.hidden) {
+        showMatching('رایحه‌های پیشنهادی آماده نشده‌اند. برای ادامه دوباره تلاش کن.');
+      } else {
+        retryMatcher.disabled = contextBusy || flowBusy;
+      }
+      uiStage = 'matching';
+    } else if (['customer_selection', 'confirmation'].includes(stage)) {
+      showDockedWorkspace();
+      questionStack.hidden = matchingPanel.hidden = true;
+      byId('previewQuizHint').hidden = true;
+      if (uiStage !== 'catalog' || catalog.hidden) showCatalog();
+    }
+  }
+
+  async function handoff() {
+    try {
+      await packQuestionPaper(questionStack.querySelector('.question-paper'));
+    } catch (error) {
+      console.warn('The pack animation was interrupted.', error);
+    }
+    if (production && selectionState !== 'pending') return;
+    uiStage = 'handoff';
+    questionStack.hidden = true;
+    questionStack.removeAttribute('aria-busy');
+    stageHeading.hidden = true;
+    byId('previewQuizHint').hidden = true;
+    selectionIntro.hidden = false;
+    align();
+    byId('selectionIntroTitle').focus({preventScroll:true});
+    selectionIntro.scrollIntoView({block:'nearest'});
+  }
+
+  function questionError(message) {
+    let notice = panel.querySelector('.pack-match-error');
+    if (!notice) {
+      notice = element('p', 'pack-match-error');
+      notice.setAttribute('role', 'alert');
+      panel.append(notice);
+    }
+    notice.textContent = message;
+  }
+
+  async function persistAnswer(question, value) {
+    if (flowBusy || contextBusy || selectionState !== 'pending') return;
+    flowBusy = true;
+    questionStack.inert = true;
+    questionStack.setAttribute('aria-busy', 'true');
+    try {
+      applySelectionContext(await selectionApi('questionnaire/answer', {
+        revision: questionnaireSelection.flow_revision, question_id: question.question_id, value,
+      }));
+    } catch (error) {
+      await recoverFlowContext();
+      if (uiStage === 'questionnaire' && selectionState === 'pending') {
+        showQuestion();
+        questionError(error.status ? error.message : 'پاسخ ذخیره نشد. دوباره گزینه را انتخاب کن.');
+      }
+    } finally {
+      flowBusy = false;
+      questionStack.removeAttribute('aria-busy');
+      syncProduction();
+      if (uiStage === 'questionnaire' && selectionState === 'pending') {
+        (panel.querySelector('input:checked') || panel.querySelector('input'))?.focus({preventScroll:true});
+      }
+    }
+  }
+
+  async function completeProduction(retrying) {
+    if (flowBusy || contextBusy || selectionState !== 'pending') return;
+    flowBusy = transitioning = true;
+    questionStack.inert = true;
+    questionStack.setAttribute('aria-busy', 'true');
+    showMatching('در حال بررسی سلیقهٔ تو و انتخاب رایحه‌ها…');
+    byId('matchingTitle').focus({preventScroll:true});
+    let failure;
+    try {
+      const action = retrying ? 'match' : 'questionnaire/complete';
+      applySelectionContext(await selectionApi(action, {revision: questionnaireSelection.flow_revision}));
+    } catch (error) {
+      failure = error;
+      await recoverFlowContext();
+    } finally {
+      flowBusy = false;
+      matchingPanel.hidden = true;
+      questionStack.removeAttribute('aria-busy');
+    }
+    const stage = questionnaireSelection?.flow_stage;
+    try {
+      if (selectionState === 'pending' && ['customer_selection', 'confirmation'].includes(stage)) {
+        byId('selectionIntroTitle').textContent = `حالا وقتشه ${fa(capacity)} تا از عطرهای پکت رو خودت انتخاب کنی`;
+        continueButton.firstChild.textContent = 'ادامه ';
+        questionStack.hidden = false;
+        await handoff();
+      }
+    } finally {
+      transitioning = false;
+    }
+    if (uiStage === 'handoff' && selectionState === 'pending') {
+      syncSelectionControls();
+      return;
+    }
+    syncProduction();
+    if (stage === 'matching' && selectionState === 'pending') {
+      showMatching(failure?.status ? failure.message : 'آماده‌سازی پک کامل نشد. دوباره تلاش کن.');
+      retryMatcher.focus({preventScroll:true});
+    } else if (stage === 'questionnaire' && selectionState === 'pending' && failure) {
+      questionError(failure.status ? failure.message : 'ثبت پاسخ‌ها کامل نشد. دوباره تلاش کن.');
+      panel.querySelector('.preview-next')?.focus({preventScroll:true});
+    }
+  }
 
   function element(tag, className, text) {
     const node = document.createElement(tag); if(className)node.className=className; if(text!==undefined)node.textContent=text; return node;
@@ -581,7 +789,7 @@ reviewCards.addEventListener('click', event => {
     progress.setAttribute('aria-valuenow',String(answers.size));
     [...progress.children].forEach((mark,i)=>{
       mark.classList.toggle('is-current',i===step);
-      mark.classList.toggle('is-answered',answers.has(questions[i].question_id));
+      mark.classList.toggle('is-answered',answers.has(questions[i]?.question_id));
     });
     const title = element('h3','preview-question',question.question); title.id='previewQuestionTitle';title.tabIndex=-1;
     const options = element('fieldset','preview-options');
@@ -592,7 +800,17 @@ reviewCards.addEventListener('click', event => {
     for (const option of question.options) {
       const label = element('label','preview-option');
       const input = document.createElement('input'); input.type='radio';input.name='preview-answer';input.value=option.value;input.checked=answers.get(question.question_id)===option.value;
-      input.addEventListener('change',()=>{if(input.checked){answers.set(question.question_id,option.value);next.disabled=false;progress.setAttribute('aria-valuenow',String(answers.size));progress.children[step].classList.add('is-answered');}});
+      input.addEventListener('change', () => {
+        if (!input.checked) return;
+        if (production) {
+          void persistAnswer(question, option.value);
+        } else {
+          answers.set(question.question_id, option.value);
+          next.disabled = false;
+          progress.setAttribute('aria-valuenow', String(answers.size));
+          progress.children[step].classList.add('is-answered');
+        }
+      });
       label.append(input,element('span','',option.label));options.append(label);
     }
     back.addEventListener('click',()=>{if(step>0){step--;showQuestion(true);}});
@@ -600,6 +818,10 @@ reviewCards.addEventListener('click', event => {
       if(questionStack.inert || !answers.has(question.question_id))return;
       if(step<questions.length-1){step++;showQuestion(true);return;}
       if(answers.size!==questions.length)return;
+      if (production) {
+        await completeProduction(false);
+        return;
+      }
       questionStack.inert=true;
       questionStack.setAttribute('aria-busy','true');
       next.textContent = 'در حال بررسی…';
@@ -617,33 +839,21 @@ reviewCards.addEventListener('click', event => {
         questionStack.inert=false;
         questionStack.removeAttribute('aria-busy');
         next.textContent='تلاش دوباره';
-        let notice = panel.querySelector('.pack-match-error');
-        if (!notice) {
-          notice=element('p','pack-match-error');
-          notice.setAttribute('role','alert');
-          panel.append(notice);
-        }
-        notice.textContent='دریافت نتیجه ممکن نشد. پاسخ‌های تو حفظ شده‌اند؛ دوباره تلاش کن.';
+        questionError('دریافت نتیجه ممکن نشد. پاسخ‌های تو حفظ شده‌اند؛ دوباره تلاش کن.');
         next.focus();
         return;
       }
-      try {
-        await packQuestionPaper(questionStack.querySelector('.question-paper'));
-      } catch (error) {
-        console.warn('The pack animation was interrupted.', error);
-      }
-      questionStack.hidden = true;
-      questionStack.removeAttribute('aria-busy');
-      stageHeading.hidden = true;
-      byId('previewQuizHint').hidden = true;
-      selectionIntro.hidden = false;
-      align();
-      byId('selectionIntroTitle').focus({preventScroll:true});
-      selectionIntro.scrollIntoView({block:'nearest'});
+      await handoff();
     });
     actions.append(back,next);panel.replaceChildren(title,options,actions);
     if(focus){title.focus({preventScroll:true});title.scrollIntoView({block:'nearest'});}
   }
-  showQuestion();
+  if (production) {
+    retryMatcher.addEventListener('click', () => completeProduction(true));
+    document.addEventListener('tester:selection-state', syncProduction);
+    syncProduction();
+  } else {
+    showQuestion();
+  }
 }
 })();
