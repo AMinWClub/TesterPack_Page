@@ -40,8 +40,11 @@ async def release_paid_orders(orders, *, limit=50, dry_run=False, normalize_only
     the queue. The missing-field query also discovers orders created later by
     the external order importer. Each write rechecks the source document.
     """
+    from app.services.auto_tester import AutoRelease, AutoSelectionError, enabled
+
     if type(limit) is not int or limit <= 0:
         raise ValueError("Paid release limit must be a positive integer")
+    auto = AutoRelease(orders) if not dry_run and not normalize_only and enabled() else None
     result = {"normalized": 0, "invalid_paid_dates": 0, "paid_timeout_ready": 0,
               "released_paid_timeout": 0, "paid_timeout_errors": 0, "backfill_pending": False, "release_pending": False}
     try:
@@ -90,8 +93,11 @@ async def release_paid_orders(orders, *, limit=50, dry_run=False, normalize_only
                            result["invalid_paid_dates"])
         if normalize_only:
             return result
+        due_match = {"state": "pending", PAID_FIELD: {"$lte": now}, "$expr": exact_pending()}
+        if auto is not None:
+            due_match["$or"] = [{"tester_auto_retry_at": None}, {"tester_auto_retry_at": {"$lte": now}}]
         due = await orders.aggregate([
-            {"$match": {"state": "pending", PAID_FIELD: {"$lte": now}, "$expr": exact_pending()}},
+            {"$match": due_match},
             {"$sort": {PAID_FIELD: 1, "_id": 1}}, {"$limit": limit + 1},
             {"$project": {"_id": 1, PAID_FIELD: 1, "date_paid": 1, "deadline": deadline_expression()}},
         ], hint=PAID_INDEX, collation=SIMPLE)
@@ -113,7 +119,16 @@ async def release_paid_orders(orders, *, limit=50, dry_run=False, normalize_only
             if dry_run:
                 result["paid_timeout_ready"] += 1
                 continue
-            written = await orders.update_one(match, {"$set": {"state": "not_seen"}}, collation=SIMPLE)
+            if auto is None:
+                written = await orders.update_one(match, {"$set": {"state": "not_seen"}}, collation=SIMPLE)
+            else:
+                try:
+                    written = await auto.release(match, collation=SIMPLE)
+                except AutoSelectionError as error:
+                    result["paid_timeout_errors"] += 1
+                    logger.warning("Automatic tester allocation deferred: %s", error)
+                    await auto.defer(match, collation=SIMPLE)
+                    continue
             result["paid_timeout_ready"] += written.matched_count
             result["released_paid_timeout"] += written.modified_count
     except PyMongoError:

@@ -1,0 +1,461 @@
+"""Independent expiry allocation. No customer receipt is fabricated.
+
+All IO is scoped to an expiry worker run; the optimizer is pure and deterministic
+for a given order, catalog, and history. No extra runtime dependencies.
+"""
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from functools import lru_cache
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import random
+import re
+import struct
+import unicodedata
+import zlib
+from uuid import uuid4
+
+DATA = Path(__file__).resolve().parents[2] / "data" / "auto_tester"
+VERSION = "hybrid-v1"
+MEN, WOMEN = "men", "women"
+AUTO_GENDER_LABELS = {MEN: "تستر اتوماتیک مردانه", WOMEN: "تستر اتوماتیک زنانه",
+                      "mix": "تستر اتوماتیک میکس"}
+CONVERSION, REPEAT = "conversion", "repeat"
+MARKER = "tester_selection_submission_id"
+WRITTEN_AT = "tester_selection_written_at"
+AUTO_FIELD = "tester_auto_selection"
+AUTO_TIME = "tester_auto_selected_at"
+SELECTIONS = "tester_selections"
+TARGETS = {MEN: {MEN: 10, WOMEN: 0}, WOMEN: {MEN: 0, WOMEN: 10},
+           "mix": {MEN: 4, WOMEN: 6}}
+CANCELLED = {"cancelled", "canceled", "cancel", "refunded", "failed", "unpaid",
+             "pending_payment", "awaiting_payment", "payment_pending", "لغو شده", "لغوشده", "مرجوع شده", "در انتظار پرداخت"}
+
+
+class AutoSelectionError(ValueError):
+    """Safe retryable failure: never release an eligible order without ten names."""
+
+
+def enabled():
+    raw = os.getenv("TESTER_AUTO_SELECTION_ENABLED", "false").strip().lower()
+    if raw not in {"true", "false"}:
+        raise AutoSelectionError("invalid_auto_selection_switch")
+    return raw == "true"
+
+
+def normalized_name(value):
+    if not isinstance(value, str):
+        return ""
+    value = unicodedata.normalize("NFKC", value).casefold().translate(str.maketrans("يكى", "یکی"))
+    value = value.replace("\u200c", " ").replace("\u200f", "").replace("\u200e", "")
+    return " ".join(value.split())
+
+
+def request_gender(value):
+    if value is None or value is False:
+        return None
+    if not isinstance(value, str):
+        raise AutoSelectionError("unknown_tester_gender")
+    key = normalized_name(value)
+    if key in {"", "none", "no tester", "no_tester", "بدون تستر", "ندارد", "نمی خواهم", "تستر نمی خواهم"}:
+        return None
+    key = re.sub(r"^تستر\s+(?:عطرهای\s+)?", "", key)
+    if re.fullmatch(r"میکس\s*\(\s*هم زنانه هم مردانه\s*\)", key):
+        key = "میکس"
+    aliases = {MEN: {"male", "man", "men", "m", "مردانه", "مردونه", "مرد"},
+               WOMEN: {"female", "woman", "women", "f", "زنانه", "زنونه", "زن"},
+               "mix": {"mix", "mixed", "both", "unisex", "میکس", "ترکیبی", "مختلط", "زنانه و مردانه", "مردانه و زنانه"}}
+    for group, values in aliases.items():
+        if key in values:
+            return group
+    raise AutoSelectionError("unknown_tester_gender")
+
+
+def pid_string(value):
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+@dataclass(frozen=True)
+class Catalog:
+    pids: tuple
+    index: dict
+    gender: dict
+    aliases: dict
+    commercial: dict
+    distances: tuple
+    version: str
+
+    def canonical(self, value):
+        pid = pid_string(value)
+        return self.aliases.get(pid, pid)
+
+    def distance(self, a, b):
+        return self.distances[self.index[a] * len(self.pids) + self.index[b]]
+
+    def score(self, pid):
+        return max((row["score"] for row in self.commercial.get(pid, {}).values()), default=0.0)
+
+
+@lru_cache(maxsize=1)
+def load_catalog():
+    try:
+        meta = json.loads((DATA / "catalog.json").read_text(encoding="utf-8"))
+        pids = tuple(meta["pids"])
+        n = len(pids)
+        raw = zlib.decompress((DATA / "distance.f32.zlib").read_bytes())
+        if (n != 475 or len(set(pids)) != n or len(raw) != n*n*4
+                or hashlib.sha256(raw).hexdigest() != meta["matrix_sha256"]):
+            raise ValueError("bad matrix")
+        d = struct.unpack(f"<{n*n}f", raw)
+        if (set(meta["gender"]) != set(pids) or not set(meta["commercial"]) <= set(pids)
+                or not set(meta["aliases"].values()) <= set(pids)
+                or any(not math.isfinite(x) or not 0 <= x <= 1 for x in d)
+                or any(abs(d[i*n+i]) > 1e-6 for i in range(n))
+                or any(abs(d[i*n+j]-d[j*n+i]) > 1e-6 for i in range(n) for j in range(i))):
+            raise ValueError("bad catalog")
+        return Catalog(pids, {p:i for i,p in enumerate(pids)}, meta["gender"], meta["aliases"],
+                       meta["commercial"], d, meta["version"])
+    except (OSError, ValueError, KeyError, TypeError, struct.error, zlib.error) as error:
+        raise AutoSelectionError("auto_catalog_invalid") from error
+
+
+def roles(catalog, p):
+    rec = catalog.commercial.get(p, {})
+    return (CONVERSION in rec, REPEAT in rec)
+
+
+def counts(catalog, pool):
+    return Counter((catalog.gender[p], *roles(catalog, p)) for p in pool)
+
+
+def feasible(c, slots, conv, repeat):
+    """Exact feasibility for disjoint commercial roles and gender quotas."""
+    def group(g, a, b):
+        only_c, only_r, both, neither = (c[g, True, False], c[g, False, True],
+                                         c[g, True, True], c[g, False, False])
+        return (a+b <= slots[g] <= only_c+only_r+both+neither
+                and a <= only_c+both and b <= only_r+both and a+b <= only_c+only_r+both)
+    return any(group(MEN, a, b) and group(WOMEN, conv-a, repeat-b)
+               for a in range(conv+1) for b in range(repeat+1))
+
+
+def quality(catalog, chosen):
+    pairs = [catalog.distance(a,b) for i,a in enumerate(chosen) for b in chosen[:i]]
+    if not pairs:
+        return catalog.score(chosen[0]) if chosen else 0.0
+    return .45*min(pairs) + .40*(sum(pairs)/len(pairs)) + .15*sum(map(catalog.score,chosen))/len(chosen)
+
+
+def pick(catalog, candidates, gender, *, seed):
+    """Hybrid max-min + average pairwise diversity + business quality.
+
+    Exact quota feasibility at each greedy step. Six deterministic starts and
+    two local swap passes. Commercial targets 3+3 distinct; degrade only to
+    the largest feasible total, preferring balanced roles and both categories.
+    """
+    slots = TARGETS[gender].copy()
+    pool = sorted({p for p in candidates if p in catalog.index and slots.get(catalog.gender[p],0)})
+    available = counts(catalog,pool)
+    if not feasible(available,slots,0,0):
+        raise AutoSelectionError("insufficient_gender_stock")
+    targets = sorted(((c,r) for c in range(4) for r in range(4)),
+                     key=lambda x:(int(bool(x[0] and x[1])),sum(x),-abs(x[0]-x[1]),x[0]),reverse=True)
+    conv,repeat = next((c,r) for c,r in targets if feasible(available,slots,c,r))
+    if conv + repeat == 0:
+        raise AutoSelectionError("insufficient_commercial_stock")
+    rng = random.Random(str(seed))
+    best = None
+    for run in range(6):
+        left, remain = slots.copy(), available.copy()
+        selected = []
+        c,r = conv,repeat
+        sequence = [role for i in range(max(c,r)) for role,n in ((CONVERSION,c),(REPEAT,r)) if i<n]
+        if run % 2:
+            sequence.reverse()
+        sequence += [None]*(10-len(sequence))
+        order_pool = pool.copy()
+        for step,role in enumerate(sequence):
+            def value(p):
+                ds = [catalog.distance(p,q) for q in selected]
+                business = catalog.commercial.get(p,{}).get(role,{}).get("score",catalog.score(p))
+                return .45*min(ds,default=0)+.40*(sum(ds)/len(ds) if ds else 0)+.15*business
+            choices = [p for p in order_pool if left[catalog.gender[p]]
+                       and (role is None or role in catalog.commercial.get(p,{}))]
+            # Jitter only the first seed, never the final objective or constraints.
+            jitter = {p:rng.random()*.15 for p in choices} if step==0 and run else {}
+            choices.sort(key=lambda p:(-value(p)-jitter.get(p,0),p))
+            for p in choices:
+                g=catalog.gender[p]; key=(g,*roles(catalog,p))
+                left[g]-=1; remain[key]-=1
+                nc=c-int(role==CONVERSION); nr=r-int(role==REPEAT)
+                if feasible(remain,left,nc,nr):
+                    selected.append(p);order_pool.remove(p);c,r=nc,nr;break
+                left[g]+=1;remain[key]+=1
+            else:
+                raise AutoSelectionError("allocation_inconsistent")
+        score = quality(catalog,selected)
+        if best is None or score > best[0]:
+            best=(score,selected)
+    score, selected = best
+    # Verify disjoint C/R assignment after every swap without assigning a PID twice.
+    def commercial_ok(values):
+        cs={p for p in values if CONVERSION in catalog.commercial.get(p,{})}
+        rs={p for p in values if REPEAT in catalog.commercial.get(p,{})}
+        return len(cs)>=conv and len(rs)>=repeat and len(cs|rs)>=conv+repeat
+    for _ in range(2):
+        improved = False
+        for i, old in enumerate(selected):
+            new, new_score = old, score
+            for p in pool:
+                if p in selected or catalog.gender[p]!=catalog.gender[old]:
+                    continue
+                trial=selected.copy();trial[i]=p
+                if not commercial_ok(trial):
+                    continue
+                q=quality(catalog,trial)
+                if q>new_score+1e-9:
+                    new,new_score=p,q
+            if new!=old:
+                selected[i]=new;score=new_score;improved=True
+        if not improved:
+            break
+    if (len(set(selected))!=10 or Counter(catalog.gender[p] for p in selected)!=Counter({g:n for g,n in slots.items() if n})
+            or not commercial_ok(selected)):
+        raise AutoSelectionError("allocation_inconsistent")
+    return selected, {"conversion_quota":conv,"repeat_quota":repeat,"hybrid_score":round(score,6)}
+
+
+class HistoryMap:
+    """All product names, including unavailable and legacy rows, not stock filtered."""
+    def __init__(self,catalog,rows):
+        self.catalog=catalog
+        self.names=defaultdict(set)
+        self.by_pid=defaultdict(set)
+        for row in rows:
+            p=pid_string(row.get("pid"))
+            if p is None:
+                continue
+            for key in ("name","label"):
+                name=normalized_name(row.get(key))
+                if name:
+                    self.names[name].add(p);self.by_pid[p].add(name)
+
+    def purchase(self,value):
+        p=pid_string(value)
+        if p is None:
+            return set()
+        result={self.catalog.canonical(p)}
+        # Only bridge old IDs outside the research set through known exact names;
+        # ambiguous names conservatively exclude every matching identity.
+        if self.catalog.canonical(p) not in self.catalog.index:
+            for name in self.by_pid[p]:
+                result.update(self.catalog.canonical(x) for x in self.names[name])
+        return result
+
+    def tester(self,value):
+        name=normalized_name(value)
+        if not name or name not in self.names:
+            raise AutoSelectionError("unmapped_tester_history")
+        result=set()
+        for p in self.names[name]:
+            result.update(self.purchase(p))
+        return result
+
+
+def cancelled(row):
+    return normalized_name(row.get("state")) in CANCELLED or normalized_name(row.get("status")) in CANCELLED
+
+
+def exclusions(mapping, current, history):
+    result=set()
+    # Conservative history: old imported orders can lack date_paid; exclude all
+    # non-cancelled allocations and purchases rather than re-send an old scent.
+    for row in [current,*history]:
+        if row is not current and cancelled(row):
+            continue
+        products=row.get("product_id",[])
+        if not isinstance(products,list):
+            raise AutoSelectionError("invalid_purchase_history")
+        for p in products:
+            result.update(mapping.purchase(p))
+        if row is current:
+            continue
+        testers=row.get("recommended_products")
+        if testers is None: continue
+        if not isinstance(testers,list): raise AutoSelectionError("invalid_tester_history")
+        for name in testers:
+            result.update(mapping.tester(name))
+    return result
+
+
+def frozen_names(catalog, stock, gender, requested_gender, audit):
+    """Revalidate the immutable winner against the latest stock and exclusions."""
+    if (not isinstance(audit, dict) or audit.get("algorithm") != VERSION
+            or audit.get("data_version") != catalog.version
+            or audit.get("requested_gender") != requested_gender):
+        raise AutoSelectionError("inconsistent_frozen_auto_selection")
+    canonical, pids, names = (audit.get(k) for k in ("canonical_pids", "pids", "selected_names"))
+    if any(not isinstance(v, list) or len(v) != 10 or any(not isinstance(x, str) or not x for x in v)
+           for v in (canonical, pids, names)):
+        raise AutoSelectionError("inconsistent_frozen_auto_selection")
+    if (len(set(canonical)) != 10 or len(set(pids)) != 10 or len(set(names)) != 10
+            or any(p not in catalog.index or catalog.canonical(pid) != p for p, pid in zip(canonical, pids))
+            or Counter(catalog.gender[p] for p in canonical) != Counter({g:n for g,n in TARGETS[gender].items() if n})):
+        raise AutoSelectionError("inconsistent_frozen_auto_selection")
+    c, r = audit.get("conversion_quota"), audit.get("repeat_quota")
+    if (type(c) is not int or type(r) is not int or not 0 <= c <= 3 or not 0 <= r <= 3 or c+r == 0
+            or not feasible(counts(catalog, canonical), TARGETS[gender], c, r)):
+        raise AutoSelectionError("inconsistent_frozen_auto_selection")
+    if any((pid, name) not in stock.get(p, ()) for p, pid, name in zip(canonical, pids, names)):
+        raise AutoSelectionError("frozen_auto_selection_no_longer_eligible")
+    return names.copy()
+
+
+class AutoRelease:
+    """Per-run cache of name mapping. Fresh eligible stock for each allocation."""
+    def __init__(self,orders):
+        self.orders=orders
+        self.mapping=None
+        self.selection_indexes_checked=False
+
+    async def get_mapping(self):
+        if self.mapping is None:
+            db=self.orders.database
+            projection={"_id":0,"pid":1,"name":1,"label":1}
+            rows=await db["products_api"].find({},projection).to_list()
+            rows+=await db["products"].find({},projection).to_list()
+            self.mapping=HistoryMap(load_catalog(),rows)
+        return self.mapping
+
+    async def selection_collection(self):
+        from pymongo import ReadPreference
+        from pymongo.write_concern import WriteConcern
+        selections=self.orders.database[SELECTIONS].with_options(
+            read_preference=ReadPreference.PRIMARY, write_concern=WriteConcern(w="majority"))
+        if not self.selection_indexes_checked:
+            indexes=await selections.index_information()
+            for field in ("order_id", "token_hash"):
+                if not any(list(index["key"]) == [(field,1)] and index.get("unique")
+                           and not index.get("sparse") and index.get("partialFilterExpression") is None
+                           and index.get("collation",{}).get("locale","simple") == "simple"
+                           for index in indexes.values()):
+                    raise AutoSelectionError("missing_auto_selection_indexes")
+            self.selection_indexes_checked=True
+        return selections
+
+    async def freeze(self, selections, order_id, audit, *, collation):
+        """Persist the winner BEFORE releasing. A concurrent worker must reuse it.
+
+        The order's auto timestamp is the commit evidence. No second write is
+        required after release, and no transaction/replica-set is required.
+        Existing customer flow/receipt fields are never changed.
+        """
+        from pymongo.errors import DuplicateKeyError
+        try:
+            await selections.update_one({"order_id":order_id, AUTO_FIELD:{"$exists":False}}, {
+                "$set":{AUTO_FIELD:audit},
+                "$setOnInsert":{"order_id":order_id, "created_at":datetime.now(timezone.utc),
+                                "status":"auto_only", "required_count":10,
+                                # Unique non-token sentinel for the existing non-sparse token index.
+                                "token_hash":"auto-only:"+uuid4().hex},
+            }, upsert=True, collation=collation)
+        except DuplicateKeyError:
+            # Another writer (SMS creation or auto allocation) owns this order.
+            pass
+        saved=await selections.find_one({"order_id":order_id}, {AUTO_FIELD:1}, collation=collation)
+        if saved is not None and AUTO_FIELD not in saved:
+            # SMS creation won the upsert race; attach to its real selection.
+            await selections.update_one({"order_id":order_id, AUTO_FIELD:{"$exists":False}},
+                                        {"$set":{AUTO_FIELD:audit}}, collation=collation)
+            saved=await selections.find_one({"order_id":order_id}, {AUTO_FIELD:1}, collation=collation)
+        if not saved or not isinstance(saved.get(AUTO_FIELD),dict):
+            raise AutoSelectionError("auto_selection_persistence_failed")
+        return saved[AUTO_FIELD]
+
+    async def defer(self,match,*,collation):
+        # Avoid starving other payment-timeout orders behind permanently bad
+        # history or stock. Still pending; both expiry workers can retry.
+        return await self.orders.update_one(match, [{"$set": {
+            "tester_auto_retry_at": {"$add": ["$$NOW", 5*60*1000]},
+        }}], collation=collation)
+
+    async def release(self,match,*,collation):
+        from app.catalog import eligible_products
+        from app.services.sms.faraz import normalize_recipient, SmsValidationError
+        from pymongo import ReadPreference
+        orders=self.orders.with_options(read_preference=ReadPreference.PRIMARY)
+        fields=("phone","product_id","tester_gender","recommended_products",MARKER,WRITTEN_AT,AUTO_TIME)
+        current=await orders.find_one(match,projection={key:1 for key in fields},collation=collation)
+        if current is None:
+            # Preserve the expected UpdateResult interface without a write.
+            from pymongo.results import UpdateResult
+            return UpdateResult({"n":0,"nModified":0},True)
+        # Preserve every existing nonempty choice (customer or production), and
+        # never manufacture a customer submission receipt. Missing is distinct from null.
+        existing=current.get("recommended_products")
+        update={"state":"not_seen"}
+        auto_allocated=False
+        if "recommended_products" in current:
+            if not isinstance(existing,list) or not existing or any(not isinstance(n,str) or not n.strip() for n in existing):
+                raise AutoSelectionError("invalid_existing_recommendations")
+        else:
+            if MARKER in current or WRITTEN_AT in current or AUTO_TIME in current:
+                raise AutoSelectionError("inconsistent_order_evidence")
+            gender=request_gender(current.get("tester_gender"))
+            if gender is not None:
+                try: phone=normalize_recipient(current.get("phone"))
+                except SmsValidationError as error: raise AutoSelectionError("invalid_history_phone") from error
+                mapping=await self.get_mapping();catalog=mapping.catalog
+                variants=[phone,"98"+phone[1:],"+98"+phone[1:]]
+                # Include exact original, ASCII and Persian/Arabic digit forms.
+                variants=list(dict.fromkeys([current["phone"],*variants,*[v.translate(str.maketrans("0123456789",digits)) for v in variants for digits in ("۰۱۲۳۴۵۶۷۸۹","٠١٢٣٤٥٦٧٨٩")]]))
+                cursor=orders.find({"phone":{"$in":variants},"_id":{"$ne":current["_id"]}},
+                    {"phone":1,"product_id":1,"recommended_products":1,"date_paid":1,"state":1,"status":1})
+                history=await cursor.to_list()
+                excluded=exclusions(mapping,current,history)
+                # Include physical aliases in stock lookup but select canonical scents only.
+                rows=await eligible_products(orders.database,pids=[*catalog.pids,*catalog.aliases])
+                by_pid=defaultdict(list)
+                for row in rows:
+                    p=pid_string(row.get("pid"));name=row.get("name")
+                    if p and isinstance(name,str) and name.strip(): by_pid[p].append(name)
+                stock=defaultdict(list)
+                for p,names in by_pid.items():
+                    canonical=catalog.canonical(p)
+                    if len(names)==1 and canonical in catalog.index and canonical not in excluded:
+                        # Exact source name must resolve unambiguously to this scent.
+                        if mapping.tester(names[0]).intersection(catalog.index) == {canonical}:
+                            stock[canonical].append((p,names[0]))
+                selections=await self.selection_collection()
+                saved=await selections.find_one({"order_id":current["_id"]}, {AUTO_FIELD:1}, collation=collation)
+                if saved is not None and AUTO_FIELD in saved:
+                    frozen=saved[AUTO_FIELD]
+                else:
+                    selected,audit=pick(catalog,stock,gender,seed=current["_id"])
+                    physical=[sorted(stock[p],key=lambda item:(item[0]!=p,item[0]))[0] for p in selected]
+                    proposed={"algorithm":VERSION,"data_version":catalog.version,"requested_gender":current["tester_gender"],
+                              "canonical_pids":selected,"pids":[x[0] for x in physical],
+                              "selected_names":[x[1] for x in physical],**audit}
+                    frozen=await self.freeze(selections,current["_id"],proposed,collation=collation)
+                names=frozen_names(catalog,stock,gender,current["tester_gender"],frozen)
+                update.update(recommended_products=names,tester_gender=AUTO_GENDER_LABELS[gender])
+                auto_allocated=True
+        # Compare all source fields (including existence and BSON type), in the same
+        # write as state+recommendations. Original worker deadline guard remains intact.
+        guards=[]
+        for key in fields:
+            guards.append({key:{"$exists":key in current}})
+            if key in current:
+                guards.append({"$expr":{"$and":[{"$eq":[f"${key}",{"$literal":current[key]}]},
+                    {"$eq":[{"$type":f"${key}"},{"$type":{"$literal":current[key]}}]}]}})
+        write={"$set":update}
+        if auto_allocated:
+            write["$currentDate"]={AUTO_TIME:True}
+            write["$unset"]={"tester_auto_retry_at":""}
+        return await orders.update_one({"$and":[match,*guards]}, write,collation=collation)

@@ -747,6 +747,7 @@ def release_pipeline(settings: WorkerSettings, *, after: dict | None = None, lim
 
 async def release_resolved_tester_orders(collections: dict, settings: WorkerSettings, *, dry_run: bool = False) -> dict:
     from app.selections import ORDER_MARKER, ORDER_WRITTEN_AT, utc_date
+    from app.services.auto_tester import AutoRelease, AutoSelectionError, enabled
 
     summary = {"released_submitted": 0, "released_expired": 0, "release_ready": 0,
                "release_skipped": 0, "release_errors": 0}
@@ -754,6 +755,10 @@ async def release_resolved_tester_orders(collections: dict, settings: WorkerSett
         raise WorkerConfigurationError("TESTER_RELEASE_BATCH_SIZE must be a positive integer.")
     # Proof reads must not mix lagging replicas; other worker/API reads are unchanged.
     orders = collections["orders"].with_options(read_preference=ReadPreference.PRIMARY)
+    try:
+        auto = AutoRelease(orders) if not dry_run and enabled() else None
+    except AutoSelectionError as error:
+        raise WorkerConfigurationError(str(error)) from None
     selections = collections["selections"].with_options(read_preference=ReadPreference.PRIMARY)
     notifications = collections["notifications"].with_options(read_preference=ReadPreference.PRIMARY)
     after = None
@@ -809,12 +814,17 @@ async def release_resolved_tester_orders(collections: dict, settings: WorkerSett
                                  for key in proof_fields if key in current]
                         reason = "submitted" if valid else "expired"
                         guard = {"$gte": ["$$NOW", accepted_at if valid else deadline]}
-                        result = await orders.update_one({
+                        release_match = {
                             **match, "_id": candidate["_id"],
                             "$and": [{key: {"$exists": key in current}} for key in proof_fields],
                             "$expr": {"$and": [exact_state, *proof, guard]},
-                        }, {"$set": {"state": "not_seen", **({"tester_gender": "تستر انتخابی"} if valid else {})}},
-                            collation=Collation(locale="simple"))
+                        }
+                        if auto is not None and not valid:
+                            result = await auto.release(release_match, collation=Collation(locale="simple"))
+                        else:
+                            result = await orders.update_one(release_match,
+                                {"$set": {"state": "not_seen", **({"tester_gender": "تستر انتخابی"} if valid else {})}},
+                                collation=Collation(locale="simple"))
                         if result.modified_count:
                             summary[f"released_{reason}"] += 1
                             completed += 1
@@ -829,6 +839,9 @@ async def release_resolved_tester_orders(collections: dict, settings: WorkerSett
                         else:
                             summary["release_errors"] += 1
                             logger.warning("Tester release evidence kept changing; deferring release to a later run.")
+                except AutoSelectionError as error:
+                    summary["release_errors"] += 1
+                    logger.warning("Automatic tester allocation deferred: %s", error)
                 except PyMongoError:
                     summary["release_errors"] += 1
                     logger.warning("Tester order release failed; a later run can retry.")
