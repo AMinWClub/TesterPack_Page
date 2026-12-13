@@ -747,7 +747,7 @@ def release_pipeline(settings: WorkerSettings, *, after: dict | None = None, lim
 
 async def release_resolved_tester_orders(collections: dict, settings: WorkerSettings, *, dry_run: bool = False) -> dict:
     from app.selections import ORDER_MARKER, ORDER_WRITTEN_AT, utc_date
-    from app.services.auto_tester import AutoRelease, AutoSelectionError, enabled
+    from app.services.auto_tester import AutoRelease, enabled
 
     summary = {"released_submitted": 0, "released_expired": 0, "release_ready": 0,
                "release_skipped": 0, "release_errors": 0}
@@ -755,10 +755,7 @@ async def release_resolved_tester_orders(collections: dict, settings: WorkerSett
         raise WorkerConfigurationError("TESTER_RELEASE_BATCH_SIZE must be a positive integer.")
     # Proof reads must not mix lagging replicas; other worker/API reads are unchanged.
     orders = collections["orders"].with_options(read_preference=ReadPreference.PRIMARY)
-    try:
-        auto = AutoRelease(orders) if not dry_run and enabled() else None
-    except AutoSelectionError as error:
-        raise WorkerConfigurationError(str(error)) from None
+    auto = AutoRelease(orders) if not dry_run and enabled() else None
     selections = collections["selections"].with_options(read_preference=ReadPreference.PRIMARY)
     notifications = collections["notifications"].with_options(read_preference=ReadPreference.PRIMARY)
     after = None
@@ -838,13 +835,11 @@ async def release_resolved_tester_orders(collections: dict, settings: WorkerSett
                             summary["release_skipped"] += 1
                         else:
                             summary["release_errors"] += 1
-                            logger.warning("Tester release evidence kept changing; deferring release to a later run.")
-                except AutoSelectionError as error:
+                            logger.warning("Tester release evidence kept changing order_id=%s; next run can retry.", candidate["_id"])
+                except PyMongoError as error:
                     summary["release_errors"] += 1
-                    logger.warning("Automatic tester allocation deferred: %s", error)
-                except PyMongoError:
-                    summary["release_errors"] += 1
-                    logger.warning("Tester order release failed; a later run can retry.")
+                    logger.warning("Tester order release failed order_id=%s error_type=%s; next run can retry.",
+                                   candidate["_id"], type(error).__name__)
             if page_count < remaining:
                 break
     except PyMongoError:
@@ -995,8 +990,13 @@ def main() -> int:
     mode.add_argument("--create-paid-index", action="store_true")
     mode.add_argument("--backfill-paid-dates", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--auto-diagnostics", action="store_true",
+                        help="Log detailed automatic allocation diagnostics (no extra writes).")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()
+    if args.auto_diagnostics:
+        logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
+        logging.getLogger("app.services.auto_tester").setLevel(logging.INFO)
     if not (args.once or args.dry_run or args.create_indexes or args.report_exhausted or args.release_paid_timeout
             or args.create_paid_index or args.backfill_paid_dates):
         parser.error("Choose --once, --dry-run, --create-indexes, --report-exhausted, --release-paid-timeout, --create-paid-index or --backfill-paid-dates.")

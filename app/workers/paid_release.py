@@ -40,7 +40,7 @@ async def release_paid_orders(orders, *, limit=50, dry_run=False, normalize_only
     the queue. The missing-field query also discovers orders created later by
     the external order importer. Each write rechecks the source document.
     """
-    from app.services.auto_tester import AutoRelease, AutoSelectionError, enabled
+    from app.services.auto_tester import AutoRelease, enabled
 
     if type(limit) is not int or limit <= 0:
         raise ValueError("Paid release limit must be a positive integer")
@@ -94,8 +94,6 @@ async def release_paid_orders(orders, *, limit=50, dry_run=False, normalize_only
         if normalize_only:
             return result
         due_match = {"state": "pending", PAID_FIELD: {"$lte": now}, "$expr": exact_pending()}
-        if auto is not None:
-            due_match["$or"] = [{"tester_auto_retry_at": None}, {"tester_auto_retry_at": {"$lte": now}}]
         due = await orders.aggregate([
             {"$match": due_match},
             {"$sort": {PAID_FIELD: 1, "_id": 1}}, {"$limit": limit + 1},
@@ -119,16 +117,16 @@ async def release_paid_orders(orders, *, limit=50, dry_run=False, normalize_only
             if dry_run:
                 result["paid_timeout_ready"] += 1
                 continue
-            if auto is None:
-                written = await orders.update_one(match, {"$set": {"state": "not_seen"}}, collation=SIMPLE)
-            else:
-                try:
+            try:
+                if auto is None:
+                    written = await orders.update_one(match, {"$set": {"state": "not_seen"}}, collation=SIMPLE)
+                else:
                     written = await auto.release(match, collation=SIMPLE)
-                except AutoSelectionError as error:
-                    result["paid_timeout_errors"] += 1
-                    logger.warning("Automatic tester allocation deferred: %s", error)
-                    await auto.defer(match, collation=SIMPLE)
-                    continue
+            except PyMongoError as error:
+                result["paid_timeout_errors"] += 1
+                logger.warning("Payment timeout write failed order_id=%s error_type=%s",
+                               row["_id"], type(error).__name__)
+                continue
             result["paid_timeout_ready"] += written.matched_count
             result["released_paid_timeout"] += written.modified_count
     except PyMongoError:

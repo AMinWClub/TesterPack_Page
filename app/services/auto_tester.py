@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 import hashlib
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ from uuid import uuid4
 
 DATA = Path(__file__).resolve().parents[2] / "data" / "auto_tester"
 VERSION = "hybrid-v1"
+logger = logging.getLogger(__name__)
 MEN, WOMEN = "men", "women"
 AUTO_GENDER_LABELS = {MEN: "تستر اتوماتیک مردانه", WOMEN: "تستر اتوماتیک زنانه",
                       "mix": "تستر اتوماتیک میکس"}
@@ -37,13 +39,16 @@ CANCELLED = {"cancelled", "canceled", "cancel", "refunded", "failed", "unpaid",
 
 
 class AutoSelectionError(ValueError):
-    """Safe retryable failure: never release an eligible order without ten names."""
+    """Allocation cannot proceed; the expiry worker still releases the order."""
 
 
 def enabled():
     raw = os.getenv("TESTER_AUTO_SELECTION_ENABLED", "false").strip().lower()
     if raw not in {"true", "false"}:
-        raise AutoSelectionError("invalid_auto_selection_switch")
+        logger.error("auto_tester event=disabled reason=invalid_auto_selection_switch")
+        return False
+    if raw == "false":
+        logger.info("auto_tester event=disabled reason=feature_flag_false")
     return raw == "true"
 
 
@@ -167,8 +172,6 @@ def pick(catalog, candidates, gender, *, seed):
     targets = sorted(((c,r) for c in range(4) for r in range(4)),
                      key=lambda x:(int(bool(x[0] and x[1])),sum(x),-abs(x[0]-x[1]),x[0]),reverse=True)
     conv,repeat = next((c,r) for c,r in targets if feasible(available,slots,c,r))
-    if conv + repeat == 0:
-        raise AutoSelectionError("insufficient_commercial_stock")
     rng = random.Random(str(seed))
     best = None
     for run in range(6):
@@ -272,8 +275,21 @@ def cancelled(row):
     return normalized_name(row.get("state")) in CANCELLED or normalized_name(row.get("status")) in CANCELLED
 
 
-def exclusions(mapping, current, history):
+def exclusions(mapping, current, history, *, issues=None):
+    if issues is None:
+        issues = Counter()
     result=set()
+    # Test diagnostics point to the exact source document/array offset, not raw names
+    # or phone numbers. Bound detailed logs; aggregate counts remain complete.
+    traced = 0
+
+    def trace(row, field, index, reason):
+        nonlocal traced
+        if traced < 25 and logger.isEnabledFor(logging.INFO):
+            logger.info("auto_tester event=history_item_ignored order_id=%s history_order_id=%s field=%s index=%s reason=%s",
+                        current.get("_id"), row.get("_id"), field, index, reason)
+            traced += 1
+
     # Conservative history: old imported orders can lack date_paid; exclude all
     # non-cancelled allocations and purchases rather than re-send an old scent.
     for row in [current,*history]:
@@ -281,16 +297,37 @@ def exclusions(mapping, current, history):
             continue
         products=row.get("product_id",[])
         if not isinstance(products,list):
-            raise AutoSelectionError("invalid_purchase_history")
-        for p in products:
-            result.update(mapping.purchase(p))
+            issues["invalid_purchase_history"] += 1
+            trace(row, "product_id", None, "invalid_purchase_history")
+            # Recover a scalar PID if possible, otherwise ignore the malformed field.
+            products = [products] if pid_string(products) is not None else []
+        for index, p in enumerate(products):
+            mapped = mapping.purchase(p)
+            if not mapped:
+                issues["invalid_purchase_pid"] += 1
+                trace(row, "product_id", index, "invalid_purchase_pid")
+            elif not any(pid in mapping.catalog.index for pid in mapped):
+                # Non-perfume items can legitimately be outside the research set.
+                trace(row, "product_id", index, "purchase_pid_outside_matrix")
+            result.update(mapped)
         if row is current:
             continue
         testers=row.get("recommended_products")
         if testers is None: continue
-        if not isinstance(testers,list): raise AutoSelectionError("invalid_tester_history")
-        for name in testers:
-            result.update(mapping.tester(name))
+        if not isinstance(testers,list):
+            issues["invalid_tester_history"] += 1
+            trace(row, "recommended_products", None, "invalid_tester_history")
+            testers = [testers] if isinstance(testers, str) else []
+        for index, name in enumerate(testers):
+            try:
+                mapped = mapping.tester(name)
+                if not any(pid in mapping.catalog.index for pid in mapped):
+                    trace(row, "recommended_products", index, "tester_pid_outside_matrix")
+                result.update(mapped)
+            except AutoSelectionError:
+                # Preserve all other known exclusions from this customer's history.
+                issues["unmapped_tester_history"] += 1
+                trace(row, "recommended_products", index, "unmapped_tester_history")
     return result
 
 
@@ -309,7 +346,7 @@ def frozen_names(catalog, stock, gender, requested_gender, audit):
             or Counter(catalog.gender[p] for p in canonical) != Counter({g:n for g,n in TARGETS[gender].items() if n})):
         raise AutoSelectionError("inconsistent_frozen_auto_selection")
     c, r = audit.get("conversion_quota"), audit.get("repeat_quota")
-    if (type(c) is not int or type(r) is not int or not 0 <= c <= 3 or not 0 <= r <= 3 or c+r == 0
+    if (type(c) is not int or type(r) is not int or not 0 <= c <= 3 or not 0 <= r <= 3
             or not feasible(counts(catalog, canonical), TARGETS[gender], c, r)):
         raise AutoSelectionError("inconsistent_frozen_auto_selection")
     if any((pid, name) not in stock.get(p, ()) for p, pid, name in zip(canonical, pids, names)):
@@ -324,12 +361,18 @@ class AutoRelease:
         self.mapping=None
         self.selection_indexes_checked=False
 
-    async def get_mapping(self):
+    async def get_mapping(self, *, order_id=None):
         if self.mapping is None:
             db=self.orders.database
             projection={"_id":0,"pid":1,"name":1,"label":1}
             rows=await db["products_api"].find({},projection).to_list()
-            rows+=await db["products"].find({},projection).to_list()
+            # Legacy names are supplementary; lack of access must not stop allocation.
+            from pymongo.errors import PyMongoError
+            try:
+                rows += await db["products"].find({}, projection).to_list()
+            except PyMongoError as error:
+                logger.warning("auto_tester event=legacy_mapping_unavailable order_id=%s error_type=%s",
+                               order_id, type(error).__name__)
             self.mapping=HistoryMap(load_catalog(),rows)
         return self.mapping
 
@@ -378,14 +421,42 @@ class AutoRelease:
             raise AutoSelectionError("auto_selection_persistence_failed")
         return saved[AUTO_FIELD]
 
-    async def defer(self,match,*,collation):
-        # Avoid starving other payment-timeout orders behind permanently bad
-        # history or stock. Still pending; both expiry workers can retry.
-        return await self.orders.update_one(match, [{"$set": {
-            "tester_auto_retry_at": {"$add": ["$$NOW", 5*60*1000]},
-        }}], collation=collation)
+    async def release(self, match, *, collation):
+        """Best effort allocation; the original expiry guard is always authoritative.
 
-    async def release(self,match,*,collation):
+        Even an unexpected allocator/database-read error cannot prevent attempting
+        the original state-only release. Never relax the state/deadline/receipt
+        predicate. A failed fallback write is a real database failure and propagates.
+        """
+        order_id = match.get("_id")
+        try:
+            result = await self._allocate_and_release(match, collation=collation)
+            if result.modified_count:
+                return result
+            reason = "allocation_snapshot_changed"
+        except Exception as error:
+            # This boundary deliberately isolates allocation from fulfilment.
+            # Do not log raw database exceptions, product names or phone numbers.
+            reason = str(error) if isinstance(error, AutoSelectionError) else "allocation_exception"
+            logger.warning("auto_tester event=allocation_failed order_id=%s reason=%s error_type=%s",
+                           order_id, reason, type(error).__name__)
+        try:
+            result = await self.orders.update_one(match, {
+                "$set": {"state": "not_seen"}, "$unset": {"tester_auto_retry_at": ""},
+            }, collation=collation)
+        except Exception as error:
+            logger.error("auto_tester event=fallback_write_failed order_id=%s reason=%s error_type=%s",
+                         order_id, reason, type(error).__name__)
+            raise
+        if result.modified_count:
+            logger.warning("auto_tester event=released_without_auto_selection order_id=%s reason=%s",
+                           order_id, reason)
+        else:
+            logger.info("auto_tester event=fallback_guard_not_matched order_id=%s reason=%s",
+                        order_id, reason)
+        return result
+
+    async def _allocate_and_release(self,match,*,collation):
         from app.catalog import eligible_products
         from app.services.sms.faraz import normalize_recipient, SmsValidationError
         from pymongo import ReadPreference
@@ -397,41 +468,71 @@ class AutoRelease:
             from pymongo.results import UpdateResult
             return UpdateResult({"n":0,"nModified":0},True)
         # Preserve every existing nonempty choice (customer or production), and
-        # never manufacture a customer submission receipt. Missing is distinct from null.
+        # never manufacture a customer submission receipt. An empty/null placeholder
+        # without receipt evidence can be replaced by a valid complete auto pack.
         existing=current.get("recommended_products")
         update={"state":"not_seen"}
         auto_allocated=False
-        if "recommended_products" in current:
-            if not isinstance(existing,list) or not existing or any(not isinstance(n,str) or not n.strip() for n in existing):
+        skip_reason = "existing_recommendations"
+        if "recommended_products" in current and existing is not None and existing != []:
+            if not isinstance(existing,list) or any(not isinstance(n,str) or not n.strip() for n in existing):
                 raise AutoSelectionError("invalid_existing_recommendations")
         else:
             if MARKER in current or WRITTEN_AT in current or AUTO_TIME in current:
                 raise AutoSelectionError("inconsistent_order_evidence")
             gender=request_gender(current.get("tester_gender"))
+            skip_reason = "no_tester_requested"
             if gender is not None:
                 try: phone=normalize_recipient(current.get("phone"))
                 except SmsValidationError as error: raise AutoSelectionError("invalid_history_phone") from error
-                mapping=await self.get_mapping();catalog=mapping.catalog
+                mapping=await self.get_mapping(order_id=current["_id"]);catalog=mapping.catalog
                 variants=[phone,"98"+phone[1:],"+98"+phone[1:]]
                 # Include exact original, ASCII and Persian/Arabic digit forms.
                 variants=list(dict.fromkeys([current["phone"],*variants,*[v.translate(str.maketrans("0123456789",digits)) for v in variants for digits in ("۰۱۲۳۴۵۶۷۸۹","٠١٢٣٤٥٦٧٨٩")]]))
                 cursor=orders.find({"phone":{"$in":variants},"_id":{"$ne":current["_id"]}},
                     {"phone":1,"product_id":1,"recommended_products":1,"date_paid":1,"state":1,"status":1})
                 history=await cursor.to_list()
-                excluded=exclusions(mapping,current,history)
+                issues = Counter()
+                excluded=exclusions(mapping,current,history,issues=issues)
+                if issues:
+                    logger.warning("auto_tester event=history_items_ignored order_id=%s counts=%s",
+                                   current["_id"], dict(issues))
                 # Include physical aliases in stock lookup but select canonical scents only.
                 rows=await eligible_products(orders.database,pids=[*catalog.pids,*catalog.aliases])
                 by_pid=defaultdict(list)
+                stock_issues = Counter()
                 for row in rows:
                     p=pid_string(row.get("pid"));name=row.get("name")
-                    if p and isinstance(name,str) and name.strip(): by_pid[p].append(name)
+                    if p and isinstance(name,str) and name.strip():
+                        by_pid[p].append(name)
+                    else:
+                        stock_issues["invalid_stock_row"] += 1
                 stock=defaultdict(list)
                 for p,names in by_pid.items():
                     canonical=catalog.canonical(p)
-                    if len(names)==1 and canonical in catalog.index and canonical not in excluded:
+                    if len(names) != 1:
+                        stock_issues["duplicate_stock_pid"] += 1
+                        continue
+                    if canonical in catalog.index and canonical not in excluded:
                         # Exact source name must resolve unambiguously to this scent.
-                        if mapping.tester(names[0]).intersection(catalog.index) == {canonical}:
+                        try:
+                            mapped = mapping.tester(names[0]).intersection(catalog.index)
+                        except AutoSelectionError:
+                            stock_issues["unmapped_stock_name"] += 1
+                            continue
+                        if mapped == {canonical}:
                             stock[canonical].append((p,names[0]))
+                        else:
+                            stock_issues["ambiguous_stock_name"] += 1
+                if stock_issues:
+                    logger.warning("auto_tester event=stock_items_ignored order_id=%s counts=%s",
+                                   current["_id"], dict(stock_issues))
+                if logger.isEnabledFor(logging.INFO):
+                    pool_counts = Counter(catalog.gender[p] for p in stock)
+                    logger.info("auto_tester event=candidate_pool order_id=%s gender=%s history_orders=%d excluded_matrix=%d eligible_rows=%d men=%d women=%d other=%d",
+                                current["_id"], gender, len(history), len(excluded.intersection(catalog.index)),
+                                len(rows), pool_counts[MEN], pool_counts[WOMEN],
+                                len(stock)-pool_counts[MEN]-pool_counts[WOMEN])
                 selections=await self.selection_collection()
                 saved=await selections.find_one({"order_id":current["_id"]}, {AUTO_FIELD:1}, collation=collation)
                 if saved is not None and AUTO_FIELD in saved:
@@ -454,8 +555,17 @@ class AutoRelease:
             if key in current:
                 guards.append({"$expr":{"$and":[{"$eq":[f"${key}",{"$literal":current[key]}]},
                     {"$eq":[{"$type":f"${key}"},{"$type":{"$literal":current[key]}}]}]}})
-        write={"$set":update}
+        write={"$set":update,"$unset":{"tester_auto_retry_at":""}}
         if auto_allocated:
             write["$currentDate"]={AUTO_TIME:True}
-            write["$unset"]={"tester_auto_retry_at":""}
-        return await orders.update_one({"$and":[match,*guards]}, write,collation=collation)
+        result = await orders.update_one({"$and":[match,*guards]}, write,collation=collation)
+        if auto_allocated and result.modified_count:
+            c, r = frozen["conversion_quota"], frozen["repeat_quota"]
+            logger.info("auto_tester event=allocated order_id=%s gender=%s conversion=%d repeat=%d count=%d",
+                        current["_id"], gender, c, r, len(names))
+            if c < 3 or r < 3:
+                logger.warning("auto_tester event=commercial_quota_reduced order_id=%s conversion=%d repeat=%d",
+                               current["_id"], c, r)
+        elif result.modified_count:
+            logger.info("auto_tester event=auto_skipped order_id=%s reason=%s", current["_id"], skip_reason)
+        return result

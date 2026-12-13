@@ -1,6 +1,7 @@
 # Automatic tester allocation on expiry
 
-Base: `fac170e8def756d8d8b2cb79b0055d00f03b967e` (TesterPack_Page main).
+Original allocation base: `fac170e8def756d8d8b2cb79b0055d00f03b967e`.
+Fail-open correction base: `113f18af9bb4e44d78754a742eea60089d82d863`.
 
 Deploy both worker changes together, including `data/auto_tester/`. No extra
 runtime Python packages, migrations, collections or recurring commands. Existing
@@ -40,22 +41,27 @@ successful allocations.
   common Persian equivalents, including `تستر عطرهای مردانه`,
   `تستر عطرهای زنانه`, and `تستر عطرهای میکس` (also with
   `( هم زنانه هم مردانه )`). Explicit no-tester/blank/missing releases as before.
-  Unknown nonempty values require review instead of guessing.
+  Unknown nonempty values are logged and released without an auto pack instead of guessing.
 - History: query the actual orders collection by normalized phone variants,
   exclude current and historical `product_id`, and map historical
   `recommended_products` names to canonical PIDs through all `products_api`
   and legacy `products` names/labels (including unavailable products). Exclude
   known cancelled/unpaid states; otherwise conservatively include old records
   even without date_paid, and allocated-but-not-yet-shipped testers. Ambiguous
-  name matches exclude every matched scent; unresolved historical names defer.
+  name matches exclude every matched scent; unresolved historical names and malformed
+  history items are skipped individually and counted in logs. Recover scalar PIDs
+  or names when possible. This is best-effort exclusion: unknown history cannot
+  be guaranteed excluded. Unavailable legacy `products` lookup is supplementary.
   Four audited duplicate-URL aliases are treated as the same scent.
 - Stock: existing `eligible_products()` rule on `products_api` with exact source
   names, no duplicate PID rows or ambiguous scent names. This is eligibility,
-  not a reservation of ten physical units.
+  not a reservation of ten physical units. Unmapped/ambiguous candidate names
+  are skipped, not fatal to the whole allocation.
 - Target three conversion and three repeat roles with distinct products, then
   four flexible slots. Under scarcity use the largest feasible role quota,
-  prioritizing both types and balance. At least one commercial scent is mandatory;
-  never reduce the gender or total quota, or allow excluded scents.
+  prioritizing both types and balance. If no commercial scent is eligible,
+  allow zero commercial slots and log the reduced quota. Never reduce the
+  gender or total quota, or allow known excluded scents.
 - Hybrid objective: `0.45 * minimum_pair_distance + 0.40 * mean_pair_distance +
   0.15 * mean_commercial_score`. Six seeded greedy starts, exact remaining-quota
   feasibility, then up to two same-gender local-swap passes. This is a bounded
@@ -88,27 +94,79 @@ are not accepted as fresh request labels. **No `tester_auto_selection` object is
 to the order.** The timestamp on the order is authoritative evidence of a committed
 auto allocation; an audit without that timestamp is only a prepared intent,
 not proof of dispatch. No cross-document transaction or post-release write is
-required. On retry the frozen audit is reused and its exact choices revalidated
-against current history, gender and stock. If a frozen choice is no longer
-eligible the order stays pending for review; do not silently replace the audit.
-To discard an invalid prepared intent manually, stop both release workers,
-verify the order is still pending with no auto timestamp/recommendations or
-customer receipt, and remove only `tester_auto_selection` on that selection
-before retrying. Never reset a committed allocation.
+required. A prepared audit is reused and its choices revalidated if the order
+write must be retried after a real database failure. If it is invalid, keep it
+as an uncommitted intent and release without automatic recommendations.
 
 The existing expiry guard, exact pending state, and selection evidence are
-preserved; input phone, product list, gender and field existence/value/type are
-checked again. Existing nonempty recommendations are preserved, and malformed/
-null/empty existing recommendations or inconsistent evidence require review.
-No customer receipt is manufactured. The customer submit path is unchanged.
-An expired unfinished customer draft is not reused.
+preserved. Existing nonempty recommendations are preserved. Empty/null
+recommendations without receipt evidence can be filled by a valid auto pack;
+other malformed existing values are preserved on fallback. No customer receipt
+is manufactured. The customer submit path is unchanged. An expired unfinished
+customer draft is not reused.
 
-When a valid full pack cannot be made, the order remains pending, error count
-increases, and a reason code is logged (no customer data). The paid worker
-sets a five-minute `tester_auto_retry_at` on allocation errors to avoid
-starving later orders. The SMS release already advances by keyset. Fix the
-catalog/history/stock issue, then retry. Do not disable the flag as a normal
-fallback if guaranteed selection is required.
+**Expiry is fail-open.** On allocation failure (including unavailable history,
+stock, audit storage, invalid data, or unexpected allocator errors), immediately
+attempt the original guarded state-only release. Do not write partial packs,
+change the original gender or manufacture an auto timestamp. A prepared audit
+without the timestamp remains uncommitted. No five-minute retry gate remains;
+stale `tester_auto_retry_at` is ignored and removed on successful auto/fallback
+release. An invalid auto feature flag disables allocation, not expiry. If the
+original deadline/state/evidence guard no longer matches, do not overwrite a
+concurrent customer or production update. If the actual MongoDB order write
+fails, report it and retry via the existing expiry schedule; no code can promise
+release while MongoDB cannot accept writes. The paid worker continues to later
+orders when a per-order write fails.
+
+Logs include the Mongo order `_id`, safe reason codes, and aggregate counts
+(`history_items_ignored`, `stock_items_ignored`, `commercial_quota_reduced`,
+`allocation_failed`, `released_without_auto_selection`, `fallback_write_failed`).
+No phone numbers, names or raw database exception text are logged. A fallback
+is counted as released only if its conditional write succeeded.
+
+## Test diagnostics
+
+On an isolated test database, enable `TESTER_AUTO_SELECTION_ENABLED=true`,
+verify the selected database and disable SMS delivery. Run a small batch:
+
+```bash
+python -m app.workers.tester_sms --release-paid-timeout --limit 20 --auto-diagnostics
+```
+
+This is a real write, not a simulation. Set `TESTER_SMS_ENABLED=false` and
+`TESTER_RELEASE_ENABLED=true` to exercise the accepted-SMS expiry path using
+`--once --auto-diagnostics` without sending SMS; the release batch uses
+`TESTER_RELEASE_BATCH_SIZE`. Both paths still require actual expiry candidates.
+`--dry-run` only counts expiry candidates and deliberately bypasses allocation.
+
+The optional flag enables INFO logging for the auto allocator, including
+`candidate_pool`, `allocated`, `auto_skipped`, and `history_item_ignored`.
+The latter points to the exact historical order `_id`, field and zero-based
+array offset; it never includes raw product names or phone numbers. Up to 25
+individual history diagnostic entries are logged per allocation attempt;
+warning-level aggregate error counts are still complete. A PID outside the
+matrix may be a normal non-perfume order item, not a mapping error.
+Use `released_without_auto_selection` to identify successful fallback releases;
+CLI `release_errors` / `paid_timeout_errors` do not count those as write failures.
+
+## Serialize the two workers on the server
+
+Use one common `flock` lock file, on the same host and under the same service
+user, for both commands, including manual runs. Replace the old cron entries;
+do not leave any unlocked copy running. Example (adjust absolute paths):
+
+```cron
+* * * * * cd /path/to/TesterPack_Page && /usr/bin/flock -w 50 /path/to/TesterPack_Page/.tester-release.lock .venv/bin/python -m app.workers.tester_sms --release-paid-timeout
+* * * * * cd /path/to/TesterPack_Page && /usr/bin/flock -w 50 /path/to/TesterPack_Page/.tester-release.lock .venv/bin/python -m app.workers.tester_sms --once
+```
+
+Keep the existing schedules and logging redirections as appropriate. The lock
+file must be writable and must not be deleted/replaced while a worker holds it.
+`-w 50` bounds contention; skipped runs are picked up by the next schedule.
+For sustained contention, prefer a single locked sequential cron with payment
+release first, or tune scheduling/batch size. Never run either worker outside
+the common lock. This serializes these two worker processes on one host, not
+customer API requests or other services writing orders.
 
 ## Verification / rollout
 
@@ -124,8 +182,6 @@ collection has an index on `phone` (do not create automatically at runtime).
 Test actual production/fulfillment consumption of `tester_gender` and names.
 The original system's indexed phone lookup is retained; historical formatting
 outside the explicit variants (e.g. arbitrarily spaced/hyphenated strings) must
-be normalized upstream or migrated for complete exclusion. The change fences
-concurrent writes to the same order, but does not serialize different orders
-with the same phone; simultaneous allocations for two distinct orders may use
-the same scent until the other allocation is visible. No real orders were used
-in development.
+be normalized upstream or migrated for complete exclusion. The same-order write is fenced; the common lock serializes worker allocations
+for distinct orders. A customer API submission or external service is not covered
+by that process lock. No real orders were used in development.
