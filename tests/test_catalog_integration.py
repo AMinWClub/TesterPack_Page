@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import FastAPI
 from pymongo import AsyncMongoClient, monitoring
 
-from app.catalog import CatalogCache, router
+from app.catalog import CatalogCache, eligible_products, router
 from tests.test_catalog import asgi_get, fragrance, product
 
 
@@ -90,23 +90,31 @@ class CatalogMongoTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await self.client.close()
 
-    async def test_filter_real_bson_boolean_sort_limit_and_pid_matching(self):
+    async def test_auto_stock_uses_live_catalog_rules_with_pid_variants(self):
+        requested = ["12", "1505", "1506", "1507", "1508", "1509", "private", "sold-out",
+                     "numeric-stock", "text-stock", "root-stock", "null-variations", "no-index"]
+        rows = await eligible_products(self.db, pids=requested)
+        self.assertEqual({row["pid"] for row in rows}, {12, 1505, 1509})
+        await self.db.products_api.update_one({"pid": 1509}, {"$set": {"variations.a.in_stock": False}})
+        self.assertEqual(await eligible_products(self.db, pids=["1509"]), [])
+
+    async def test_filter_real_bson_boolean_sort_and_pid_matching(self):
         result = await self.cache.get()
-        self.assertEqual(result["total"], 498)
-        self.assertEqual([row["vol_idx"] for row in result["products"]], list(range(1, 499)))
+        self.assertEqual(result["total"], 507)
+        self.assertEqual([row["vol_idx"] for row in result["products"]], [*range(1, 507), 510])
         self.assertEqual([row["pid"] for row in result["products"][:3]], ["12", "0012", "no-fragrance"])
-        self.assertEqual(self.cache.stats, {"matched": 496, "unmatched": 2})
+        self.assertEqual(self.cache.stats, {"matched": 505, "unmatched": 2})
         self.assertEqual(result["products"][0]["brand"], "Test Brand")
         self.assertEqual(result["products"][0]["imageUrl"], "https://fimgs.net/product.jpg")
         self.assertNotIn("descriptiveTags", result["products"][0])
         self.assertIsNone(result["products"][1]["imageUrl"])
         self.assertEqual(result["products"][1]["brand"], "برند اصلی")
         self.assertEqual(self.counter.finds, ["products_api", "fragrantica_products"])
-        self.assertEqual((await asgi_get(self.app, "/api/tester/perfumes/1509"))[0], 404)
+        self.assertEqual((await asgi_get(self.app, "/api/tester/perfumes/1507"))[0], 404)
 
     async def test_concurrent_cache_hit_and_refresh(self):
         results = await asyncio.gather(*(self.cache.get() for _ in range(20)))
-        self.assertTrue(all(row["total"] == 498 for row in results))
+        self.assertTrue(all(row["total"] == 507 for row in results))
         self.assertEqual(self.counter.finds, ["products_api", "fragrantica_products"])
         await self.cache.get()
         self.assertEqual(len(self.counter.finds), 2)
@@ -114,7 +122,7 @@ class CatalogMongoTests(unittest.IsolatedAsyncioTestCase):
         await self.cache.get()
         self.assertEqual(self.counter.finds, ["products_api", "fragrantica_products"] * 2)
 
-    async def test_filter_metadata_api_missing_data_and_capped_membership(self):
+    async def test_filter_metadata_api_missing_data_and_eligible_membership(self):
         await self.db.fragrantica_products.update_one({"pid": "12"}, {"$set": {
             "seasonVotes": {"votes": {"spring": 100, "summer": 65, "autumn": 64, "night": 99999}},
             "mainAccords": [{"name": " Warm   SPICY ", "strength": 90}, {"name": "warm spicy", "strength": 10},
@@ -123,13 +131,13 @@ class CatalogMongoTests(unittest.IsolatedAsyncioTestCase):
         await self.db.fragrantica_products.update_one({"pid": 1003}, {"$set": {
             "seasonVotes": {"day": 100, "winter": 0}, "mainAccords": None,
         }})
-        await self.db.fragrantica_products.update_one({"pid": 1509}, {"$set": {
+        await self.db.fragrantica_products.update_one({"pid": 1507}, {"$set": {
             "mainAccords": [{"name": "outside catalog", "strength": 100}],
         }})
         status, result = await asgi_get(self.app, "/api/tester/catalog")
         self.assertEqual(status, 200)
-        self.assertEqual(result["total"], 498)
-        self.assertEqual([row["vol_idx"] for row in result["products"]], list(range(1, 499)))
+        self.assertEqual(result["total"], 507)
+        self.assertEqual([row["vol_idx"] for row in result["products"]], [*range(1, 507), 510])
         self.assertEqual(result["products"][0]["seasonKeys"], ["spring", "summer"])
         self.assertEqual(result["products"][0]["accordKeys"], ["warm spicy", "mystery accord"])
         self.assertEqual(result["accordLabels"]["warm spicy"], "ادویه‌ای گرم")

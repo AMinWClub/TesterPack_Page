@@ -1,11 +1,11 @@
-# Automatic tester allocation on expiry
+# Automatic tester allocation V2 on expiry
 
 Original allocation base: `fac170e8def756d8d8b2cb79b0055d00f03b967e`.
 Fail-open correction base: `113f18af9bb4e44d78754a742eea60089d82d863`.
 
-Deploy both worker changes together, including `data/auto_tester/`. No extra
-runtime Python packages, migrations, collections or recurring commands. Existing
-selection indexes are required. Enable
+Deploy both workers together with `data/auto_tester/` and `data/default_packs/`.
+Publish the initial MongoDB snapshot explicitly as described below. Keep the
+existing selection indexes. There are no new runtime packages or schedules. Enable
 explicitly in the actual `.env` used by **both** cron processes:
 
 ```dotenv
@@ -20,7 +20,113 @@ worker versions or flags during rollout. Dry-run and paid-date backfill remain
 read-only with respect to allocation; dry-run counts expiry candidates, not
 successful allocations.
 
-## Data and policy
+## Routing and purchase research
+
+Both accepted-SMS expiry and the independent 70-minute paid timeout call the
+same AutoRelease. Timely customer submissions retain `تستر انتخابی` and their
+saved recommendations. For eligible expired orders with an empty recommendation
+slot, the route is:
+
+1. Classify `preference` if at least one fragrance has two or more independent
+   purchases and at least 50% of all order–fragrance events. Otherwise use
+   `general`. Total events count once per normalized fragrance per order,
+   including the current paid order, with no lookback window. At most two
+   fragrances can qualify.
+2. For preference customers, minimize distance to one reference within each
+   gender quota. With two mapped references, dynamic programming considers
+   disjoint assignments within each gender and combines the tables at exactly
+   five scents per reference. Equal costs favor higher commercial scores.
+   A reference can be sold out. With one usable reference use it for all ten.
+   Record the unavailable PIDs. With no usable reference or a failed allocation
+   continue to the default pack.
+3. General customers start with the effective default pack. Choose the pack of
+   the requested gender with the fewest unusable items. An order-ID seeded
+   shuffle breaks ties. Reserve all valid originals first. Each replacement
+   keeps the removed item's gender. For a commercial item try its own list
+   in source rank order, then the other list, then nearest matrix neighbor.
+   For an olfactory pack go straight to the nearest neighbor of the removed PID.
+4. Missing, unreadable, invalid, future-only or unrepairable configurations
+   go to the original Hybrid Diversity algorithm. A pack that fails final
+   validation cannot be committed. Exhaustion triggers guarded state-only release.
+
+The original `fragrance_research_v2.py` and preference report were available
+for inspection. Segmentation uses the case-sensitive `id` prefixes OR and IP,
+a valid paid ISO string or BSON datetime through now, and the original
+duplicate-order filter. Composite cancelled states are excluded case-insensitively,
+as are known unpaid, failed and refunded states. Duplicate valid order IDs are
+discarded within the customer's retrieved history. Require aligned `product_id`
+and `product_name` arrays. Keep names containing `عطر`, excluding `شمع`
+and tester packs (`پک` or `بسته` with `تستر`). Skip explicit nonpositive
+quantities when the quantity array is aligned. Unknown quantity or volume does
+not disqualify an item. Full names are Unicode-normalized with Persian letters,
+whitespace, case and pipe spacing normalized. Merge matching names and known
+PID aliases, preferring an in-matrix identity. Outside-matrix fragrances count
+toward share and can qualify as favorites.
+
+This is a product-name heuristic. Inconsistent labels can miss a scent or merge
+two scents. The research used a separate order snapshot. The worker uses one
+indexed phone query on the configured order collection, normally
+`preprocess_orders`, plus the current document. Confirm that this collection
+contains the full history and the research fields. Duplicate IDs across different
+phones and missing archived orders cannot be detected from this query.
+The exclusion pass is intentionally broader and independent of those positive
+preference filters. In particular known purchases from undated legacy orders
+still block a scent. Neither missing stock nor an incomplete pack relaxes exclusions.
+
+## Publishing default packs
+
+The immutable seed is [data/default_packs/v1.json](data/default_packs/v1.json).
+It uses the original conversion workbook's **within-gender rank**. Both workbook
+SHA-256 hashes were checked against the bundled metadata. The first ten rows of
+each conversion sheet met the matrix gender, uniqueness and live stock criteria
+at seed verification. All items have role `conversion`. Ranks run left to right.
+Men's conversion rows 14 and 15 map product codes 6204 and 4189 to the
+same research PID 6204. The bundled Hybrid row keeps its original score and
+rank metadata. Commercial replacement uses `source_rank=14`, the first
+occurrence. Duplicate men's repeat identities 6086 and 6204 already use
+their first ranks (12 and 9).
+
+| Pack | Gender | Conversion ranks | Canonical PIDs |
+| --- | --- | --- | --- |
+| M1 | men | 1–10 | 5562, 7263, 7745, 5811, 7712, 7038, 7725, 6843, 6225, 7272 |
+| W1 | women | 1–10 | 6072, 6944, 5247, 5261, 5804, 5392, 5840, 6409, 5248, 5480 |
+| X1 | mix | men 1–4, women 1–6 | 5562, 7263, 7745, 5811, 6072, 6944, 5247, 5261, 5804, 5392 |
+
+Each input contains a positive integer `version`, timezone-qualified ISO
+`effective_from` at millisecond precision, and a complete `packs` array.
+Version 1 has one pack per gender. Later versions support multiple packs of
+each gender. Give each pack a unique `pack_id` (1–48 ASCII letters, digits,
+hyphens or underscores), a `gender` of men, women or mix, a `strategy` and
+ten distinct canonical fragrances in `items`. For `commercial`, every item
+contains a string `pid` and `role` of conversion or repeat. For `olfactory`,
+each item contains only `pid`. Unknown PIDs, alias duplicates, wrong quotas,
+missing genders and invalid structures invalidate the whole snapshot.
+Validate offline first, then select the intended APP_ENV and Mongo URI explicitly
+before publishing. The bundled effective date is 2026-12-14 00:00 UTC.
+
+```bash
+python -m app.workers.default_packs --validate data/default_packs/v1.json
+python -m app.workers.default_packs --import data/default_packs/v1.json
+python -m app.workers.default_packs --inspect
+```
+
+Only import creates indexes and inserts a single complete document including
+`created_at` and MongoDB `_id`. Identical reimports are idempotent. Conflicting
+content for an existing version is rejected. Publish corrections as new complete
+versions, including rollbacks. No scheduled publisher exists. At first use per
+worker run the latest effective date at or before MongoDB `$$NOW` wins, with
+higher version breaking ties. The snapshot or failure is cached for that run.
+Changes become visible on the next run. Stock is always read per order.
+
+Grant the publisher find, insert and createIndex on `tester_default_packs`
+and permission to create the collection if absent. Grant workers find only
+on this collection. Withhold update and delete permissions on published
+versions. Indexes are unique `{version: 1}` and
+`{effective_from: -1, version: -1}`. Keep existing order find/update,
+products_api and legacy products read access, notification permissions,
+and tester_selections find, listIndexes, insert and update permissions.
+
+## Shared constraints and Hybrid Diversity fallback
 
 - `data/auto_tester/catalog.json`: PID order, gender classification, canonical
   aliases, commercial metadata and source-file hashes. `distance.f32.zlib` is
@@ -52,12 +158,13 @@ successful allocations.
   history items are skipped individually and counted in logs. Recover scalar PIDs
   or names when possible. This is best-effort exclusion: unknown history cannot
   be guaranteed excluded. Unavailable legacy `products` lookup is supplementary.
-  Four audited duplicate-URL aliases are treated as the same scent.
+  The four audited duplicate-URL aliases and workbook alias 4189 → 6204
+  are treated as equivalent identities.
 - Stock: existing `eligible_products()` rule on `products_api` with exact source
   names, no duplicate PID rows or ambiguous scent names. This is eligibility,
   not a reservation of ten physical units. Unmapped/ambiguous candidate names
   are skipped, not fatal to the whole allocation.
-- Target three conversion and three repeat roles with distinct products, then
+- Only for Hybrid Diversity, target three conversion and three repeat roles with distinct products, then
   four flexible slots. Under scarcity use the largest feasible role quota,
   prioritizing both types and balance. If no commercial scent is eligible,
   allow zero commercial slots and log the reduced quota. Never reduce the
@@ -72,7 +179,7 @@ successful allocations.
 On expiry, the full `tester_auto_selection` audit is stored once on the
 existing `tester_selections` document, matched by the actual order `_id` in
 `order_id`. It includes canonical/physical PIDs, exact `selected_names`, the
-original requested gender, algorithm/data versions, quotas and score. Existing
+original requested gender, algorithm/data versions, and strategy details. Existing
 customer status, questionnaire, token, draft and receipt fields remain intact.
 If the payment timeout has no selection document, an audit-only document is
 upserted with `status="auto_only"`, `required_count=10`, `created_at` and a
@@ -105,6 +212,15 @@ other malformed existing values are preserved on fallback. No customer receipt
 is manufactured. The customer submit path is unchanged. An expired unfinished
 customer draft is not reused.
 
+New audits identify `algorithm=auto-allocation-v2`, the original `segment`
+and actual `strategy` (preference, default_pack or hybrid_fallback). They include
+`total_purchase_events`, `reference_perfumes` with purchase counts and shares,
+`unavailable_reference_pids` and chronological `fallback_reasons`. Preference
+audits store the per-PID reference assignment and distance. Default audits store
+`pack_id`, `pack_version`, `pack_strategy` and replacements with original and
+replacement PIDs, reason and method. Hybrid retains quotas and score. Frozen
+`hybrid-v1` audits use their existing validation and are never migrated.
+
 **Expiry is fail-open.** On allocation failure (including unavailable history,
 stock, audit storage, invalid data, or unexpected allocator errors), immediately
 attempt the original guarded state-only release. Do not write partial packs,
@@ -117,6 +233,11 @@ concurrent customer or production update. If the actual MongoDB order write
 fails, report it and retry via the existing expiry schedule; no code can promise
 release while MongoDB cannot accept writes. The paid worker continues to later
 orders when a per-order write fails.
+
+Only after a successful state-only release on allocation error, try a bounded
+250 ms write of `tester_auto_failure` to an existing selection. It cannot replace
+a prepared audit, a previous failure, or submitted/submitting evidence. No
+selection is created for this optional record. Failure to save it is logged.
 
 Logs include the Mongo order `_id`, safe reason codes, and aggregate counts
 (`history_items_ignored`, `stock_items_ignored`, `commercial_quota_reduced`,
@@ -140,6 +261,10 @@ This is a real write, not a simulation. Set `TESTER_SMS_ENABLED=false` and
 `--dry-run` only counts expiry candidates and deliberately bypasses allocation.
 
 The optional flag enables INFO logging for the auto allocator, including
+`customer_segment` (event and reference counts), `reference_outside_matrix`,
+`preference_allocated`, `default_pack_selected` (version, ID, preserved and
+replaced counts), `default_pack_replacement` (reason and method),
+`allocation_fallback` (strategy, next strategy and reason),
 `candidate_pool`, `allocated`, `auto_skipped`, and `history_item_ignored`.
 The latter points to the exact historical order `_id`, field and zero-based
 array offset; it never includes raw product names or phone numbers. Up to 25
@@ -171,8 +296,11 @@ customer API requests or other services writing orders.
 ## Verification / rollout
 
 ```bash
-python -m unittest tests.test_auto_tester -v
+python -m unittest tests.test_auto_tester tests.test_auto_allocation -v
 python -m unittest tests.test_tester_release tests.test_paid_timeout -v
+python -m pytest -q tests
+# Only on an isolated local MongoDB with test credentials and delivery disabled
+APP_ENV=local TESTER_RUN_MONGO_INTEGRATION=1 TESTER_RUN_CATALOG_INTEGRATION=1 ZAYA_ENABLED=false TESTER_AUTO_SELECTION_ENABLED=false python -m pytest -q tests/test_tester_release_integration.py tests/test_catalog_integration.py
 ```
 
 Run the repository's full suite and MongoDB integration suite before enabling
@@ -184,4 +312,8 @@ The original system's indexed phone lookup is retained; historical formatting
 outside the explicit variants (e.g. arbitrarily spaced/hyphenated strings) must
 be normalized upstream or migrated for complete exclusion. The same-order write is fenced; the common lock serializes worker allocations
 for distinct orders. A customer API submission or external service is not covered
-by that process lock. No real orders were used in development.
+by that process lock. Verify the default pack import with `--inspect`, both
+expiry paths and their logs on staging. Confirm history completeness and stock
+before enabling both workers. The auto integration fixtures enable the switch
+locally for their own cases. Production stock and order field shapes were
+checked read-only. Publication and release tests used disposable MongoDB data.

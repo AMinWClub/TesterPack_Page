@@ -22,6 +22,7 @@ from uuid import uuid4
 
 DATA = Path(__file__).resolve().parents[2] / "data" / "auto_tester"
 VERSION = "hybrid-v1"
+ALGORITHM = "auto-allocation-v2"
 logger = logging.getLogger(__name__)
 MEN, WOMEN = "men", "women"
 AUTO_GENDER_LABELS = {MEN: "تستر اتوماتیک مردانه", WOMEN: "تستر اتوماتیک زنانه",
@@ -57,7 +58,8 @@ def normalized_name(value):
         return ""
     value = unicodedata.normalize("NFKC", value).casefold().translate(str.maketrans("يكى", "یکی"))
     value = value.replace("\u200c", " ").replace("\u200f", "").replace("\u200e", "")
-    return " ".join(value.split())
+    value = value.replace("\u200d", " ").replace("\ufeff", "")
+    return re.sub(r"\s*\|\s*", " | ", " ".join(value.split()))
 
 
 def request_gender(value):
@@ -249,16 +251,20 @@ class HistoryMap:
                 if name:
                     self.names[name].add(p);self.by_pid[p].add(name)
 
+    def named_pids(self, name):
+        return {self.catalog.canonical(p) for p in self.names.get(name, ())}
+
     def purchase(self,value):
         p=pid_string(value)
         if p is None:
             return set()
         result={self.catalog.canonical(p)}
-        # Only bridge old IDs outside the research set through known exact names;
-        # ambiguous names conservatively exclude every matching identity.
-        if self.catalog.canonical(p) not in self.catalog.index:
-            for name in self.by_pid[p]:
-                result.update(self.catalog.canonical(x) for x in self.names[name])
+        # Ambiguous exact names conservatively exclude every matching identity.
+        for name in self.by_pid.get(p, ()):
+            matches = self.named_pids(name)
+            if self.catalog.canonical(p) in self.catalog.index:
+                matches.intersection_update(self.catalog.index)
+            result.update(matches)
         return result
 
     def tester(self,value):
@@ -272,13 +278,19 @@ class HistoryMap:
 
 
 def cancelled(row):
-    return normalized_name(row.get("state")) in CANCELLED or normalized_name(row.get("status")) in CANCELLED
+    for field in ("state", "status"):
+        state = normalized_name(row.get(field))
+        if state in CANCELLED or re.search(r"cancelled|canceled|unpaid", state):
+            return True
+    return False
 
 
-def exclusions(mapping, current, history, *, issues=None):
+def exclusions(mapping, current, history, *, issues=None, reasons=None):
     if issues is None:
         issues = Counter()
     result=set()
+    if reasons is None:
+        reasons = {}
     # Test diagnostics point to the exact source document/array offset, not raw names
     # or phone numbers. Bound detailed logs; aggregate counts remain complete.
     traced = 0
@@ -310,6 +322,14 @@ def exclusions(mapping, current, history, *, issues=None):
                 # Non-perfume items can legitimately be outside the research set.
                 trace(row, "product_id", index, "purchase_pid_outside_matrix")
             result.update(mapped)
+            for pid in mapped:
+                reasons[pid] = "previous_purchase"
+        # Recover known identities from historical names even for a missing PID.
+        names = row.get("product_name")
+        for name in names if isinstance(names, list) else (names,):
+            for pid in mapping.named_pids(normalized_name(name)):
+                reasons[pid] = "previous_purchase"
+                result.add(pid)
         if row is current:
             continue
         testers=row.get("recommended_products")
@@ -324,6 +344,8 @@ def exclusions(mapping, current, history, *, issues=None):
                 if not any(pid in mapping.catalog.index for pid in mapped):
                     trace(row, "recommended_products", index, "tester_pid_outside_matrix")
                 result.update(mapped)
+                for pid in mapped:
+                    reasons.setdefault(pid, "previous_tester")
             except AutoSelectionError:
                 # Preserve all other known exclusions from this customer's history.
                 issues["unmapped_tester_history"] += 1
@@ -333,7 +355,7 @@ def exclusions(mapping, current, history, *, issues=None):
 
 def frozen_names(catalog, stock, gender, requested_gender, audit):
     """Revalidate the immutable winner against the latest stock and exclusions."""
-    if (not isinstance(audit, dict) or audit.get("algorithm") != VERSION
+    if (not isinstance(audit, dict) or audit.get("algorithm") not in (VERSION, ALGORITHM)
             or audit.get("data_version") != catalog.version
             or audit.get("requested_gender") != requested_gender):
         raise AutoSelectionError("inconsistent_frozen_auto_selection")
@@ -341,14 +363,44 @@ def frozen_names(catalog, stock, gender, requested_gender, audit):
     if any(not isinstance(v, list) or len(v) != 10 or any(not isinstance(x, str) or not x for x in v)
            for v in (canonical, pids, names)):
         raise AutoSelectionError("inconsistent_frozen_auto_selection")
-    if (len(set(canonical)) != 10 or len(set(pids)) != 10 or len(set(names)) != 10
+    if (len(set(canonical)) != 10 or len(set(pids)) != 10 or len(set(map(normalized_name, names))) != 10
             or any(p not in catalog.index or catalog.canonical(pid) != p for p, pid in zip(canonical, pids))
             or Counter(catalog.gender[p] for p in canonical) != Counter({g:n for g,n in TARGETS[gender].items() if n})):
         raise AutoSelectionError("inconsistent_frozen_auto_selection")
-    c, r = audit.get("conversion_quota"), audit.get("repeat_quota")
-    if (type(c) is not int or type(r) is not int or not 0 <= c <= 3 or not 0 <= r <= 3
-            or not feasible(counts(catalog, canonical), TARGETS[gender], c, r)):
-        raise AutoSelectionError("inconsistent_frozen_auto_selection")
+    legacy = audit["algorithm"] == VERSION
+    strategy = "hybrid_fallback" if legacy else audit.get("strategy")
+    if not legacy:
+        refs = audit.get("reference_perfumes")
+        if (audit.get("segment") not in ("general", "preference")
+                or strategy not in ("preference", "default_pack", "hybrid_fallback")
+                or not isinstance(refs, list) or len(refs) > 2
+                or bool(refs) != (audit["segment"] == "preference")
+                or any(not isinstance(r, dict) or not pid_string(r.get("pid"))
+                       or catalog.canonical(r["pid"]) in canonical for r in refs)
+                or (strategy == "preference" and audit["segment"] != "preference")):
+            raise AutoSelectionError("inconsistent_frozen_auto_selection")
+        if strategy == "default_pack" and (
+                not isinstance(audit.get("pack_version"), int) or isinstance(audit["pack_version"], bool)
+                or audit["pack_version"] < 1
+                or not isinstance(audit.get("pack_id"), str) or not audit["pack_id"]
+                or audit.get("pack_strategy") not in ("commercial", "olfactory")
+                or not isinstance(audit.get("replacements"), list)):
+            raise AutoSelectionError("inconsistent_frozen_auto_selection")
+        if strategy == "preference":
+            assignments = audit.get("reference_assignments")
+            usable = {r["pid"] for r in refs if r["pid"] in catalog.index}
+            if (not usable or not isinstance(assignments, list) or len(assignments) != 10
+                    or any(not isinstance(a, dict) or a.get("pid") != p
+                           or a.get("reference_pid") not in usable
+                           or a.get("distance") != catalog.distance(a["reference_pid"], p)
+                           for p, a in zip(canonical, assignments))
+                    or Counter(a["reference_pid"] for a in assignments) != dict.fromkeys(usable, 10//len(usable))):
+                raise AutoSelectionError("inconsistent_frozen_auto_selection")
+    if strategy == "hybrid_fallback":
+        c, r = audit.get("conversion_quota"), audit.get("repeat_quota")
+        if (type(c) is not int or type(r) is not int or not 0 <= c <= 3 or not 0 <= r <= 3
+                or not feasible(counts(catalog, canonical), TARGETS[gender], c, r)):
+            raise AutoSelectionError("inconsistent_frozen_auto_selection")
     if any((pid, name) not in stock.get(p, ()) for p, pid, name in zip(canonical, pids, names)):
         raise AutoSelectionError("frozen_auto_selection_no_longer_eligible")
     return names.copy()
@@ -360,6 +412,8 @@ class AutoRelease:
         self.orders=orders
         self.mapping=None
         self.selection_indexes_checked=False
+        self.default_snapshot = None
+        self.default_error = None
 
     async def get_mapping(self, *, order_id=None):
         if self.mapping is None:
@@ -375,6 +429,91 @@ class AutoRelease:
                                order_id, type(error).__name__)
             self.mapping=HistoryMap(load_catalog(),rows)
         return self.mapping
+
+    async def default_packs(self):
+        from .default_packs import effective
+        if self.default_snapshot is None and self.default_error is None:
+            try:
+                self.default_snapshot = await effective(self.orders.database)
+            except AutoSelectionError as exc:
+                self.default_error = str(exc)
+            except Exception:
+                self.default_error = "default_pack_read_failed"
+        if self.default_error:
+            raise AutoSelectionError(self.default_error)
+        return self.default_snapshot
+
+    async def propose(self, current, catalog, stock, gender, excluded, total, references):
+        from . import auto_preferences, default_packs
+        order_id = current["_id"]
+        segment = "preference" if references else "general"
+        reasons = []
+        unavailable = [r["pid"] for r in references if r["pid"] not in catalog.index]
+        log = "auto_tester event=%s order_id=%s "
+        logger.info(log + "segment=%s purchase_events=%d references=%d",
+                    "customer_segment", order_id, segment, total, len(references))
+        if unavailable:
+            logger.info(log + "count=%d", "reference_outside_matrix", order_id, len(unavailable))
+
+        def proposal(strategy, selected, details):
+            physical = [min(stock[p], key=lambda item: (item[0] != p, item[0])) for p in selected]
+            audit = {"algorithm": ALGORITHM, "data_version": catalog.version, "strategy": strategy,
+                     "segment": segment, "requested_gender": current["tester_gender"],
+                     "total_purchase_events": total, "reference_perfumes": references,
+                     "unavailable_reference_pids": unavailable, "fallback_reasons": reasons.copy(),
+                     "canonical_pids": selected, "pids": [x[0] for x in physical],
+                     "selected_names": [x[1] for x in physical], **details}
+            frozen_names(catalog, stock, gender, current["tester_gender"], audit)
+            return audit
+
+        def fallback(strategy, next_strategy, exc):
+            reason = str(exc) if isinstance(exc, AutoSelectionError) else strategy + "_failed"
+            reasons.append(reason)
+            logger.warning(log + "strategy=%s next=%s reason=%s error_type=%s",
+                           "allocation_fallback", order_id, strategy, next_strategy, reason, type(exc).__name__)
+
+        if references:
+            try:
+                chosen, metrics = auto_preferences.nearest(catalog, stock, gender, references)
+                audit = proposal("preference", chosen, metrics)
+                logger.info(log + "usable_references=%d count=%d", "preference_allocated", order_id,
+                            len(references) - len(unavailable), len(chosen))
+                return audit
+            except Exception as exc:
+                fallback("preference", "default_pack", exc)
+        try:
+            snapshot = await self.default_packs()
+            chosen, metrics = default_packs.allocate(snapshot, catalog, stock, gender, excluded, order_id)
+            audit = proposal("default_pack", chosen, metrics)
+            changes = metrics["replacements"]
+            logger.info(log + "pack_id=%s version=%s preserved=%d replacements=%d",
+                        "default_pack_selected", order_id, metrics["pack_id"], metrics["pack_version"],
+                        10 - len(changes), len(changes))
+            for change in changes:
+                logger.info(log + "reason=%s method=%s", "default_pack_replacement", order_id,
+                            change["reason"], change["method"])
+            return audit
+        except Exception as exc:
+            fallback("default_pack", "hybrid_fallback", exc)
+        try:
+            return proposal("hybrid_fallback", *pick(catalog, stock, gender, seed=order_id))
+        except Exception as exc:
+            fallback("hybrid_fallback", "state_only", exc)
+            raise
+
+    async def record_failure(self, order_id, reason, collation):
+        """Post-release only. Never create a selection or change a prepared winner."""
+        from pymongo import timeout
+        try:
+            with timeout(0.25):
+                await self.orders.database[SELECTIONS].update_one(
+                    {"order_id": order_id, AUTO_FIELD: {"$exists": False},
+                     "tester_auto_failure": {"$exists": False}, "status": {"$nin": ["submitted", "submitting"]}},
+                    {"$set": {"tester_auto_failure": {"algorithm": ALGORITHM, "reason": reason}}},
+                    collation=collation)
+        except Exception as exc:
+            logger.warning("auto_tester event=failure_audit_unavailable order_id=%s error_type=%s",
+                           order_id, type(exc).__name__)
 
     async def selection_collection(self):
         from pymongo import ReadPreference
@@ -451,6 +590,8 @@ class AutoRelease:
         if result.modified_count:
             logger.warning("auto_tester event=released_without_auto_selection order_id=%s reason=%s",
                            order_id, reason)
+            if reason != "allocation_snapshot_changed":
+                await self.record_failure(order_id, reason, collation)
         else:
             logger.info("auto_tester event=fallback_guard_not_matched order_id=%s reason=%s",
                         order_id, reason)
@@ -461,7 +602,8 @@ class AutoRelease:
         from app.services.sms.faraz import normalize_recipient, SmsValidationError
         from pymongo import ReadPreference
         orders=self.orders.with_options(read_preference=ReadPreference.PRIMARY)
-        fields=("phone","product_id","tester_gender","recommended_products",MARKER,WRITTEN_AT,AUTO_TIME)
+        fields=("phone","product_id","product_name","product_quantity","id","date_paid","status",
+                "tester_gender","recommended_products",MARKER,WRITTEN_AT,AUTO_TIME)
         current=await orders.find_one(match,projection={key:1 for key in fields},collation=collation)
         if current is None:
             # Preserve the expected UpdateResult interface without a write.
@@ -486,14 +628,18 @@ class AutoRelease:
                 try: phone=normalize_recipient(current.get("phone"))
                 except SmsValidationError as error: raise AutoSelectionError("invalid_history_phone") from error
                 mapping=await self.get_mapping(order_id=current["_id"]);catalog=mapping.catalog
-                variants=[phone,"98"+phone[1:],"+98"+phone[1:]]
+                variants=[phone,phone[1:],"98"+phone[1:],"+98"+phone[1:],"0098"+phone[1:]]
                 # Include exact original, ASCII and Persian/Arabic digit forms.
                 variants=list(dict.fromkeys([current["phone"],*variants,*[v.translate(str.maketrans("0123456789",digits)) for v in variants for digits in ("۰۱۲۳۴۵۶۷۸۹","٠١٢٣٤٥٦٧٨٩")]]))
                 cursor=orders.find({"phone":{"$in":variants},"_id":{"$ne":current["_id"]}},
-                    {"phone":1,"product_id":1,"recommended_products":1,"date_paid":1,"state":1,"status":1})
+                    {"id":1,"product_id":1,"product_name":1,"product_quantity":1,
+                     "recommended_products":1,"date_paid":1,"state":1,"status":1})
                 history=await cursor.to_list()
                 issues = Counter()
-                excluded=exclusions(mapping,current,history,issues=issues)
+                reasons = {}
+                excluded=exclusions(mapping,current,history,issues=issues,reasons=reasons)
+                from .auto_preferences import favorites
+                total, references = favorites(mapping, current, history, issues)
                 if issues:
                     logger.warning("auto_tester event=history_items_ignored order_id=%s counts=%s",
                                    current["_id"], dict(issues))
@@ -538,11 +684,7 @@ class AutoRelease:
                 if saved is not None and AUTO_FIELD in saved:
                     frozen=saved[AUTO_FIELD]
                 else:
-                    selected,audit=pick(catalog,stock,gender,seed=current["_id"])
-                    physical=[sorted(stock[p],key=lambda item:(item[0]!=p,item[0]))[0] for p in selected]
-                    proposed={"algorithm":VERSION,"data_version":catalog.version,"requested_gender":current["tester_gender"],
-                              "canonical_pids":selected,"pids":[x[0] for x in physical],
-                              "selected_names":[x[1] for x in physical],**audit}
+                    proposed = await self.propose(current, catalog, stock, gender, reasons, total, references)
                     frozen=await self.freeze(selections,current["_id"],proposed,collation=collation)
                 names=frozen_names(catalog,stock,gender,current["tester_gender"],frozen)
                 update.update(recommended_products=names,tester_gender=AUTO_GENDER_LABELS[gender])
@@ -560,10 +702,11 @@ class AutoRelease:
             write["$currentDate"]={AUTO_TIME:True}
         result = await orders.update_one({"$and":[match,*guards]}, write,collation=collation)
         if auto_allocated and result.modified_count:
-            c, r = frozen["conversion_quota"], frozen["repeat_quota"]
-            logger.info("auto_tester event=allocated order_id=%s gender=%s conversion=%d repeat=%d count=%d",
-                        current["_id"], gender, c, r, len(names))
-            if c < 3 or r < 3:
+            c, r = frozen.get("conversion_quota"), frozen.get("repeat_quota")
+            strategy = VERSION if frozen["algorithm"] == VERSION else frozen["strategy"]
+            logger.info("auto_tester event=allocated order_id=%s gender=%s strategy=%s conversion=%s repeat=%s count=%d",
+                        current["_id"], gender, strategy, c, r, len(names))
+            if strategy in (VERSION, "hybrid_fallback") and (c < 3 or r < 3):
                 logger.warning("auto_tester event=commercial_quota_reduced order_id=%s conversion=%d repeat=%d",
                                current["_id"], c, r)
         elif result.modified_count:

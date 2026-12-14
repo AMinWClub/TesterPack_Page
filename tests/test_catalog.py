@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from pymongo.errors import ConnectionFailure
 
 from app.catalog import (
-    CATALOG_LIMIT, DETAIL_PROJECTION, PRODUCT_FILTER, CatalogCache, canonical_pid,
+    DETAIL_PROJECTION, PRODUCT_FILTER, CatalogCache, canonical_pid,
     display_product, pid_variants, router,
 )
 from app.catalog_labels import (
@@ -205,16 +205,17 @@ class DisplayTests(unittest.TestCase):
 
 
 class CatalogTests(unittest.IsolatedAsyncioTestCase):
-    async def test_filter_sort_limit_and_no_per_product_query(self):
+    async def test_filter_sort_no_truncation_or_per_product_query(self):
         db = fake_db([product(i, vol_idx=600-i) for i in range(600)], [fragrance(str(i)) for i in range(600)])
         cache = CatalogCache(db)
         result = await cache.get()
-        self.assertEqual(result["total"], CATALOG_LIMIT)
+        # The fake cursor returns every row, Mongo enforces PRODUCT_FILTER.
+        self.assertEqual(result["total"], 600)
         self.assertEqual(result["products"][0]["vol_idx"], 1)
-        self.assertEqual(result["products"][-1]["vol_idx"], 498)
+        self.assertEqual(result["products"][-1]["vol_idx"], 600)
         self.assertEqual(db["products_api"].find.call_args.args[0], PRODUCT_FILTER)
         self.assertEqual(db["products_api"].cursors[0].sort_args, ("vol_idx", 1))
-        self.assertEqual(db["products_api"].cursors[0].limit_value, 498)
+        self.assertIsNone(db["products_api"].cursors[0].limit_value)
         self.assertEqual(db["products_api"].find.call_count, 1)
         self.assertEqual(db["fragrantica_products"].find.call_count, 1)
         self.assertIn("$in", db["fragrantica_products"].find.call_args.args[0]["pid"])

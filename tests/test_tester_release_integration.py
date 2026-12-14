@@ -94,6 +94,138 @@ class TesterReleaseMongoTests(unittest.IsolatedAsyncioTestCase):
     async def stored(self, source):
         return await self.collections["orders"].find_one({"_id": source["_id"]})
 
+    async def auto_data(self, *, publish=True):
+        from app.services import auto_tester, default_packs
+        enabled = patch.dict(os.environ, {"TESTER_AUTO_SELECTION_ENABLED": "true"})
+        enabled.start()
+        self.addCleanup(enabled.stop)
+        rows = [{"pid": p, "name": f" عطر {p} ", "vol_idx": 1, "variations": {"a": {"in_stock": True}}}
+                for p in auto_tester.load_catalog().pids]
+        await self.db.products_api.insert_many(rows)
+        if publish:
+            seed = default_packs.read_seed(Path(__file__).resolve().parents[1] / "data/default_packs/v1.json")
+            seed["effective_from"] = self.now - timedelta(days=1)
+            await default_packs.publish(self.db, seed)
+            return seed
+
+    async def test_auto_versioned_publication_and_effective_time(self):
+        from app.services import auto_tester, default_packs
+        seed = await self.auto_data()
+        self.assertFalse(await default_packs.publish(self.db, seed))
+        changed = copy.deepcopy(seed)
+        changed["packs"][0]["items"].reverse()
+        with self.assertRaisesRegex(auto_tester.AutoSelectionError, "version_conflict"):
+            await default_packs.publish(self.db, changed)
+        await default_packs.publish(self.db, dict(seed, version=3, effective_from=self.now+timedelta(days=2)))
+        self.assertEqual((await default_packs.effective(self.db))["version"], 1)
+        await default_packs.publish(self.db, dict(seed, version=2, effective_from=self.now-timedelta(minutes=2)))
+        self.assertEqual((await default_packs.effective(self.db))["version"], 2)
+        self.assertEqual(await self.db.tester_default_packs.count_documents({}), 3)
+        idx = await self.db.tester_default_packs.index_information()
+        self.assertTrue(idx["default_pack_version_unique"]["unique"])
+        self.assertEqual(idx["default_pack_effective"]["key"], default_packs.ACTIVE_INDEX)
+
+    async def test_auto_sms_default_exclusions_dry_run_and_manual(self):
+        await self.auto_data()
+        source, _, selected = await self.add(age=31, tester_gender="تستر عطرهای میکس",
+                                              product_id=[5562], product_name=["عطر 5562"])
+        manual, _, receipt = await self.add("submitted", age=31, phone="09111111111")
+        await self.collections["orders"].insert_one(order(id="IP1", state="done", phone="+989123456789",
+            product_id=[7292, None], product_name=["عطر 6086", None], recommended_products=["عطر 6072", None]))
+        await self.release(dry_run=True)
+        self.assertEqual(await self.stored(source), source)
+        self.assertEqual(await self.collections["selections"].find_one({"_id": selected["_id"]}), selected)
+        with self.assertLogs("app.services.auto_tester", "INFO") as logs:
+            await self.release()
+        actual = await self.stored(source)
+        stored = await self.collections["selections"].find_one({"_id": selected["_id"]})
+        audit = stored.pop("tester_auto_selection")
+        self.assertEqual(stored, selected)
+        self.assertEqual(audit["strategy"], "default_pack")
+        self.assertEqual((audit["pack_id"], audit["pack_version"]), ("X1", 1))
+        self.assertEqual([x["reason"] for x in audit["replacements"]], ["previous_purchase", "previous_tester"])
+        self.assertFalse({"5562", "6072", "6086"} & set(audit["canonical_pids"]))
+        self.assertEqual(actual["recommended_products"], [f" عطر {p} " for p in audit["pids"]])
+        self.assertEqual(actual["tester_gender"], "تستر اتوماتیک میکس")
+        self.assertIn("tester_auto_selected_at", actual)
+        self.assertNotIn("tester_auto_selection", actual)
+        self.assertEqual((await self.stored(manual))["recommended_products"], receipt["selected_names"])
+        self.assertEqual((await self.stored(manual))["tester_gender"], "تستر انتخابی")
+        self.assertIn("preserved=8 replacements=2", "".join(logs.output))
+        self.assertNotIn(source["phone"], "".join(logs.output))
+
+    async def test_auto_paid_preference_no_notification_no_default(self):
+        await self.auto_data(publish=False)
+        old = self.now - timedelta(minutes=75)
+        current = order(id="OR1", date_paid=old, product_id=[7292], product_name=["عطر الف"], tester_gender="male")
+        history = order(id="IP1", date_paid=old-timedelta(days=800), state="done",
+                        product_id=["6086"], product_name=["عطر الف"], recommended_products=["عطر 5562"])
+        await self.collections["orders"].insert_many([current, history])
+        await worker.release_paid_timeout_orders(self.collections, self.settings, dry_run=True)
+        self.assertEqual(await self.stored(current), current)
+        self.assertEqual(await self.db.tester_selections.count_documents({}), 0)
+        await worker.release_paid_timeout_orders(self.collections, self.settings)
+        actual = await self.stored(current)
+        selected = await self.db.tester_selections.find_one({"order_id": current["_id"]})
+        audit = selected["tester_auto_selection"]
+        self.assertEqual(selected["status"], "auto_only")
+        self.assertEqual((audit["segment"], audit["strategy"]), ("preference", "preference"))
+        self.assertEqual(audit["total_purchase_events"], 2)
+        self.assertEqual(len(audit["reference_assignments"]), 10)
+        self.assertFalse({"6086", "5562", "7292"} & set(audit["canonical_pids"]))
+        self.assertEqual(actual["recommended_products"], audit["selected_names"])
+        self.assertEqual(actual["tester_gender"], "تستر اتوماتیک مردانه")
+        self.assertEqual(actual["state"], "not_seen")
+
+    async def test_auto_missing_snapshot_hybrid_and_frozen_v1_recovery(self):
+        await self.auto_data(publish=False)
+        current, _, selected = await self.add(age=31)
+        await self.release()
+        audit = (await self.db.tester_selections.find_one({"_id": selected["_id"]}))["tester_auto_selection"]
+        self.assertEqual(audit["strategy"], "hybrid_fallback")
+        self.assertEqual(audit["fallback_reasons"], ["default_pack_unavailable"])
+        legacy = {key: audit[key] for key in ("data_version", "canonical_pids", "pids", "selected_names",
+                                             "requested_gender", "conversion_quota", "repeat_quota", "hybrid_score")}
+        legacy["algorithm"] = "hybrid-v1"
+        retry, _, pending = await self.add(age=31, phone="09111111111")
+        await self.db.tester_selections.update_one({"_id": pending["_id"]}, {"$set": {"tester_auto_selection": legacy}})
+        await self.release()
+        self.assertEqual((await self.stored(retry))["recommended_products"], legacy["selected_names"])
+        self.assertEqual((await self.db.tester_selections.find_one({"_id": pending["_id"]}))["tester_auto_selection"], legacy)
+
+    async def test_auto_fail_open_missing_stock_and_database_failures(self):
+        from app.services.auto_tester import AutoRelease
+        await self.auto_data()
+        for field in ("get_mapping", "freeze", None):
+            source, _, selected = await self.add(age=31)
+            if field:
+                with patch.object(AutoRelease, field, side_effect=AutoReconnect("private database failure")):
+                    await self.release()
+            else:
+                await self.db.products_api.delete_many({})
+                await self.release()
+            saved = await self.stored(source)
+            self.assertEqual(saved, {**source, "state": "not_seen"})
+            audit = await self.db.tester_selections.find_one({"_id": selected["_id"]})
+            self.assertNotIn("tester_auto_selection", audit)
+            self.assertIn("tester_auto_failure", audit)
+
+    async def test_auto_invalid_active_snapshot_falls_back_and_prepared_intent_is_immutable(self):
+        seed = await self.auto_data()
+        await self.db.tester_default_packs.insert_one(dict(seed, version=2, packs=seed["packs"][:1],
+            effective_from=self.now-timedelta(minutes=2), created_at=self.now))
+        source, _, selected = await self.add(age=31)
+        await self.release()
+        audit = (await self.db.tester_selections.find_one({"_id": selected["_id"]}))["tester_auto_selection"]
+        self.assertEqual(audit["strategy"], "hybrid_fallback")
+        self.assertEqual(audit["fallback_reasons"], ["invalid_default_pack"])
+        retry, _, pending = await self.add(age=31, phone="09111111111", product_id=[audit["pids"][0]])
+        await self.db.tester_selections.update_one({"_id": pending["_id"]}, {"$set": {"tester_auto_selection": audit}})
+        await self.release()
+        self.assertEqual(await self.stored(retry), {**retry, "state": "not_seen"})
+        saved = await self.db.tester_selections.find_one({"_id": pending["_id"]})
+        self.assertEqual(saved, {**pending, "tester_auto_selection": audit})
+
     async def test_paid_timeout_fallback_real_dates_strings_and_dry_run(self):
         old = self.now - timedelta(minutes=71)
         sources = [
@@ -464,7 +596,8 @@ class TesterReleaseMongoTests(unittest.IsolatedAsyncioTestCase):
             summary = await self.release()
         self.assertEqual((calls, summary["release_errors"], summary["released_expired"]), (worker.RELEASE_DECISION_ATTEMPTS, 1, 1))
         self.assertEqual(((await self.stored(broken))["state"], (await self.stored(good))["state"]), ("pending", "not_seen"))
-        self.assertNotIn(str(broken["_id"]), "".join(logs.output))
+        self.assertIn(f"order_id={broken['_id']}", "".join(logs.output))
+        self.assertNotIn(broken["phone"], "".join(logs.output))
         self.assertEqual((await self.release())["released_expired"], 1)
 
     async def test_real_production_transition_during_release_is_not_overwritten(self):

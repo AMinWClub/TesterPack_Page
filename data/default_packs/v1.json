@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "effective_from": "2026-12-14T00:00:00Z",
+  "packs": [
+    {
+      "pack_id": "M1",
+      "gender": "men",
+      "strategy": "commercial",
+      "items": [
+        {"pid": "5562", "role": "conversion"},
+        {"pid": "7263", "role": "conversion"},
+        {"pid": "7745", "role": "conversion"},
+        {"pid": "5811", "role": "conversion"},
+        {"pid": "7712", "role": "conversion"},
+        {"pid": "7038", "role": "conversion"},
+        {"pid": "7725", "role": "conversion"},
+        {"pid": "6843", "role": "conversion"},
+        {"pid": "6225", "role": "conversion"},
+        {"pid": "7272", "role": "conversion"}
+      ]
+    },
+    {
+      "pack_id": "W1",
+      "gender": "women",
+      "strategy": "commercial",
+      "items": [
+        {"pid": "6072", "role": "conversion"},
+        {"pid": "6944", "role": "conversion"},
+        {"pid": "5247", "role": "conversion"},
+        {"pid": "5261", "role": "conversion"},
+        {"pid": "5804", "role": "conversion"},
+        {"pid": "5392", "role": "conversion"},
+        {"pid": "5840", "role": "conversion"},
+        {"pid": "6409", "role": "conversion"},
+        {"pid": "5248", "role": "conversion"},
+        {"pid": "5480", "role": "conversion"}
+      ]
+    },
+    {
+      "pack_id": "X1",
+      "gender": "mix",
+      "strategy": "commercial",
+      "items": [
+        {"pid": "5562", "role": "conversion"},
+        {"pid": "7263", "role": "conversion"},
+        {"pid": "7745", "role": "conversion"},
+        {"pid": "5811", "role": "conversion"},
+        {"pid": "6072", "role": "conversion"},
+        {"pid": "6944", "role": "conversion"},
+        {"pid": "5247", "role": "conversion"},
+        {"pid": "5261", "role": "conversion"},
+        {"pid": "5804", "role": "conversion"},
+        {"pid": "5392", "role": "conversion"}
+      ]
+    }
+  ]
+}

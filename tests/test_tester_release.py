@@ -432,7 +432,8 @@ class TesterReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((calls, result["release_errors"], result["released_expired"]), (worker.RELEASE_DECISION_ATTEMPTS, 1, 1))
         self.assertEqual((broken["state"], good["state"]), ("pending", "not_seen"))
         self.assertIn("evidence kept changing", "".join(logs.output))
-        self.assertNotIn(str(broken["_id"]), "".join(logs.output))
+        self.assertIn(f"order_id={broken['_id']}", "".join(logs.output))
+        self.assertNotIn(broken["phone"], "".join(logs.output))
         self.assertEqual((await self.release())["released_expired"], 1)
 
     async def test_production_state_entered_between_read_and_update_is_never_overwritten(self):

@@ -220,7 +220,7 @@ class SelectionMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(initial_context["availability"], "active")
         self.assertEqual(sms.send_simple.call_args.kwargs["text"], self.config.sms_template.format(full_name="احمد فرجی", link=self.config.selection_base_url + "/" + self.token))
         self.assertEqual((await self.call())[1]["order"]["phone"], "09123456789")
-        self.assertEqual((await request(self.app, "/api/tester/catalog", method="GET"))[1]["total"], 498)
+        self.assertEqual((await request(self.app, "/api/tester/catalog", method="GET"))[1]["total"], 507)
         pids = list(reversed(self.pids))
         status, body, _ = await self.call("submit", pids=pids)
         self.assertEqual(status, 200)
@@ -298,12 +298,12 @@ class SelectionMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("recommended_products", saved)
         self.assertNotIn(service.ORDER_MARKER, saved)
 
-    async def test_fresh_stock_exact_names_and_current_catalog_cap(self):
+    async def test_fresh_stock_exact_names_and_current_catalog_eligibility(self):
         await self.app.state.catalog.get()
         await self.db.products_api.update_one({"pid": 1}, {"$set": {"variations.a.in_stock": False}})
         self.assertEqual((await self.call("submit", pids=self.pids))[0], 409)
         await self.db.products_api.update_one({"pid": 1}, {"$set": {"variations.a.in_stock": True}})
-        self.assertEqual((await self.call("submit", pids=self.pids[:-1] + ["499"]))[0], 409)
+        self.assertEqual((await self.call("submit", pids=self.pids[:-1] + ["507"]))[0], 409)
         await self.db.products_api.update_one({"pid": 1}, {"$set": {"name": None}})
         self.assertEqual((await self.call("submit", pids=self.pids))[0], 409)
         self.assertEqual((await self.selection())["status"], "pending")
