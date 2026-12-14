@@ -84,6 +84,55 @@ class PreferenceTests(unittest.TestCase):
         self.assertAlmostEqual(sum(x["distance"] for x in assignments), optimum)
 
 
+class DefaultPackV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.doc = defaults.read_seed(SEED.with_name("v2.json"))
+
+    def test_exact_conversion_only_olfactory_seed(self):
+        self.assertEqual(self.doc["version"], 2)
+        self.assertEqual(self.doc["effective_from"], datetime(2026, 12, 15, tzinfo=timezone.utc))
+        expected = [
+            ("M1", "men", "5811 7725 6843 7647 7575 7598 6389 7079 7693 5315"),
+            ("W1", "women", "5804 6409 5817 5993 7248 5338 5257 4380 7494 7509"),
+            ("X1", "mix", "5901 6389 7079 5315 5247 6409 6085 7259 5257 5252"),
+        ]
+        self.assertEqual(len(self.doc["packs"]), len(expected))
+        for pack, (key, gender, sequence) in zip(self.doc["packs"], expected):
+            with self.subTest(pack=key):
+                pids = sequence.split()
+                self.assertEqual(pack, {"pack_id": key, "gender": gender, "strategy": "olfactory",
+                                        "items": [{"pid": p} for p in pids]})
+                self.assertEqual([CAT.canonical(p) for p in pids], pids)
+                self.assertEqual(len(set(pids)), 10)
+                self.assertEqual(Counter(CAT.gender[p] for p in pids), Counter(auto.TARGETS[gender]))
+                for p in pids:
+                    self.assertIn(auto.CONVERSION, CAT.commercial.get(p, {}), p)
+
+    def test_invalid_olfactory_items(self):
+        for change in ({"role": "conversion"}, {"pid": 5811}, {"pid": "7725"},
+                       {"pid": "5804"}, {"pid": "99999999"}):
+            with self.subTest(change=change):
+                invalid = deepcopy(self.doc)
+                invalid["packs"][0]["items"][0].update(change)
+                with self.assertRaises(auto.AutoSelectionError):
+                    defaults.validate(invalid, CAT)
+
+    def test_each_removed_item_uses_nearest_eligible_same_gender_replacement(self):
+        for pack in self.doc["packs"]:
+            pids = [item["pid"] for item in pack["items"]]
+            for i, original in enumerate(pids):
+                with self.subTest(pack=pack["pack_id"], pid=original):
+                    chosen, audit = defaults.allocate(self.doc, CAT, CAT.pids, pack["gender"],
+                                                      {original: "previous_purchase"}, "order")
+                    candidates = [p for p in CAT.pids if p not in pids and CAT.gender[p] == CAT.gender[original]]
+                    nearest = min(candidates, key=lambda p: (CAT.distance(original, p), -CAT.score(p), p))
+                    self.assertEqual(chosen, pids[:i] + [nearest] + pids[i+1:])
+                    self.assertEqual(audit["replacements"], [{
+                        "original_pid": original, "replacement_pid": nearest,
+                        "reason": "previous_purchase", "method": "olfactory",
+                    }])
+
+
 class DefaultPackTests(unittest.TestCase):
     def setUp(self):
         self.doc = defaults.read_seed(SEED)

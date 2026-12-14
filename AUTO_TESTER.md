@@ -75,7 +75,25 @@ still block a scent. Neither missing stock nor an incomplete pack relaxes exclus
 
 ## Publishing default packs
 
-The immutable seed is [data/default_packs/v1.json](data/default_packs/v1.json).
+### Version 2 · olfactory packs
+
+[data/default_packs/v2.json](data/default_packs/v2.json) becomes eligible after
+import at **2026-12-15 00:00 UTC** (03:30 Tehran). Each original PID belongs
+to the high-conversion dataset. Each item contains only a string `pid`.
+All three packs use `olfactory` repair. A missing item is replaced by the
+nearest eligible same-gender scent in the full matrix, preserving valid
+originals and customer exclusions. A replacement can fall outside the
+conversion dataset.
+
+| Pack | Gender | Canonical PIDs in order |
+| --- | --- | --- |
+| M1 | men | 5811, 7725, 6843, 7647, 7575, 7598, 6389, 7079, 7693, 5315 |
+| W1 | women | 5804, 6409, 5817, 5993, 7248, 5338, 5257, 4380, 7494, 7509 |
+| X1 | mix (4 men, 6 women) | 5901, 6389, 7079, 5315, 5247, 6409, 6085, 7259, 5257, 5252 |
+
+### Version 1 · commercial packs
+
+The original seed remains [data/default_packs/v1.json](data/default_packs/v1.json).
 It uses the original conversion workbook's **within-gender rank**. Both workbook
 SHA-256 hashes were checked against the bundled metadata. The first ten rows of
 each conversion sheet met the matrix gender, uniqueness and live stock criteria
@@ -92,6 +110,8 @@ their first ranks (12 and 9).
 | W1 | women | 1–10 | 6072, 6944, 5247, 5261, 5804, 5392, 5840, 6409, 5248, 5480 |
 | X1 | mix | men 1–4, women 1–6 | 5562, 7263, 7745, 5811, 6072, 6944, 5247, 5261, 5804, 5392 |
 
+### Validation and publication
+
 Each input contains a positive integer `version`, timezone-qualified ISO
 `effective_from` at millisecond precision, and a complete `packs` array.
 Version 1 has one pack per gender. Later versions support multiple packs of
@@ -101,13 +121,27 @@ ten distinct canonical fragrances in `items`. For `commercial`, every item
 contains a string `pid` and `role` of conversion or repeat. For `olfactory`,
 each item contains only `pid`. Unknown PIDs, alias duplicates, wrong quotas,
 missing genders and invalid structures invalidate the whole snapshot.
-Validate offline first, then select the intended APP_ENV and Mongo URI explicitly
-before publishing. The bundled effective date is 2026-12-14 00:00 UTC.
+Run the schema validator and the V2 tests offline. The tests additionally
+verify exact composition, conversion membership and all 30 replacement slots.
 
 ```bash
-python -m app.workers.default_packs --validate data/default_packs/v1.json
-python -m app.workers.default_packs --import data/default_packs/v1.json
+python -m app.workers.default_packs --validate data/default_packs/v2.json
+python -m unittest tests.test_auto_allocation.DefaultPackV2Tests -v
+```
+
+Confirm `APP_ENV` and `MONGODB_URI` point to the intended environment before
+running the import. The existing V1 document stays unchanged.
+
+```bash
+python -m app.workers.default_packs --import data/default_packs/v2.json
 python -m app.workers.default_packs --inspect
+```
+
+`--inspect` shows the currently effective snapshot. To inspect the stored V2
+document even before activation, run this read-only query in the same environment.
+
+```bash
+python -c "from app.config import MONGODB_URI, MONGODB_DB_NAME; from pymongo import MongoClient; from bson.json_util import dumps; print(dumps(MongoClient(MONGODB_URI)[MONGODB_DB_NAME].tester_default_packs.find_one({'version': 2}), indent=2))"
 ```
 
 Only import creates indexes and inserts a single complete document including
