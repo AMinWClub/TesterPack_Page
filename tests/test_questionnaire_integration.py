@@ -36,10 +36,10 @@ class QuestionnaireMongoTests(unittest.IsolatedAsyncioTestCase):
         changed[0]['question'] += '!'
         with self.assertRaises(QuestionnaireError):
             await self.repo.import_bank(self.db, changed, 1)
-        self.assertTrue((await self.repo.import_bank(self.db, changed, 4))['created'])
+        self.assertTrue((await self.repo.import_bank(self.db, changed, 5))['created'])
         self.assertEqual(await self.db[self.repo.BANKS].count_documents({}), 2)
 
-    async def test_publishing_v3_keeps_prior_assignments_and_upgrades_new_ones(self):
+    async def test_publishing_a_new_bank_keeps_prior_assignments_and_upgrades_new_ones(self):
         await self.repo.import_bank(self.db, read_bank(BANK_PATHS[2]), 2)
         old_order = self.ObjectId()
         await self.repo.get_or_assign(self.db, old_order)
@@ -54,6 +54,15 @@ class QuestionnaireMongoTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row['sequence'] for row in new_orders], [1, 2, 3, 4])
         family = next(q for q in new_orders[-1]['questions'] if q['question_id'] == 851)
         self.assertIn('aromatic', [o['value'] for o in family['options']])
+        await self.repo.import_bank(self.db, read_bank(BANK_PATHS[4]), 4)
+        v4 = await self.repo.get_or_assign(self.db, self.ObjectId())
+        self.assertEqual(v4['questionnaire_version'], 4)
+        self.assertEqual(v4['sequence'], 1)
+        self.assertIn(861, v4['question_ids'])
+        self.assertEqual(await self.repo.get_or_assign(self.db, old_order), old)
+        reloaded = await self.repo.get_or_assign(self.db, new_orders[-1]['order_id'])
+        self.assertEqual(reloaded['questionnaire_version'], 3)
+        self.assertEqual(reloaded['question_ids'], new_orders[-1]['question_ids'])
 
     async def test_concurrency_no_gaps_and_stable_assignment(self):
         await self.repo.import_bank(self.db, self.rows, 1)

@@ -74,12 +74,17 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         await seed_pack_stock(self.db)
         status, body, _ = await self.call()
         self.assertEqual(status, 200)
+        self.assertEqual(body['selection']['questionnaire']['version'], 4)
+        self.assertIn(861, [q['question_id'] for q in body['selection']['questions']])
         for q in body['selection']['questions']:
-            await self.step('questionnaire/answer', question_id=q['question_id'], value=q['options'][0]['value'])
+            qid = q['question_id']
+            await self.step('questionnaire/answer', question_id=qid, value='vanilla_gourmand' if qid == 861 else q['options'][0]['value'])
         result = await self.step('questionnaire/complete')
         self.assertEqual(result['flow_stage'], 'customer_selection')
         matcher = (await self.selection())['matcher']
         self.assertEqual(matcher['profile']['filters']['allowed_pack_genders'], ['men'])
+        self.assertEqual(matcher['profile']['mapping_version'], 'draft-v4')
+        self.assertIn(861, [s['question_id'] for s in matcher['profile']['negative_signals']])
         self.assertNotIn('profile', result['matcher'])
         self.assertNotIn('pack_score', result['matcher'])
         pids = matcher['selected_pids']

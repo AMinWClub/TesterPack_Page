@@ -22,6 +22,7 @@ class AnchorSchedule(Schedule):
         policy = mapping['selection_policy']
         self.anchor1 = policy['anchor_1']['question_ids']
         self.anchor2 = policy['anchor_2']['eligible_question_ids_by_section']
+        self.direct_replacement = policy.get('direct_olfactory_replacement')
         self.anchor_sections = tuple(s for s in SECTIONS if s in self.anchor2)
         triples = {s: list(combinations([x for x in SECTIONS if x not in (s, 'olfactory_preferences')], 3)) for s in self.anchor_sections}
         self.slots = []
@@ -45,13 +46,23 @@ class AnchorSchedule(Schedule):
             ids.append(group[(block * self.totals[s] + prior.get(s, 0)) % len(group)])
         # Deterministic rotation; never change already-issued forms on reload.
         shift = n % 5
-        return [GENDER_ID, *ids[shift:], *ids[:shift]]
+        return self._finish_form(ids[shift:] + ids[:shift])
 
     def random_ids(self):
         section = choice(self.anchor_sections)
         free = sample([s for s in SECTIONS if s not in (section, 'olfactory_preferences')], 3)
         ids = [choice(self.anchor1), choice(self.anchor2[section]), *(choice(self.groups[s]) for s in free)]
         shuffle(ids)
+        return self._finish_form(ids)
+
+    def _finish_form(self, ids):
+        if self.direct_replacement:
+            policy = self.direct_replacement
+            question = policy['question_id']
+            if question in ids:
+                question = policy['if_already_selected']
+            slot = next(i for i, qid in enumerate(ids) if self.by_id[qid]['section'] in policy['replace_sections'])
+            ids[slot] = question
         return [GENDER_ID, *ids]
 
 

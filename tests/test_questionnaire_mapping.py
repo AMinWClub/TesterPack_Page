@@ -10,9 +10,9 @@ from app.catalog_preview import random_questions
 
 class MappingTests(unittest.TestCase):
     def setUp(self):
-        self.rows = read_bank()
-        self.mapping = load_mapping()
-        self.schedule = AnchorSchedule(self.rows)
+        self.rows = read_bank(BANK_PATHS[3])
+        self.mapping = load_mapping(3)
+        self.schedule = AnchorSchedule(self.rows, 3)
 
     def test_bank_and_mapping_version(self):
         self.assertEqual(len(self.rows), 39)
@@ -37,7 +37,7 @@ class MappingTests(unittest.TestCase):
         with self.assertRaises(QuestionnaireError):
             validate_mapping(changed, self.rows)
         self.mapping['questions'].clear()
-        self.assertEqual(len(load_mapping()['questions']), 39)
+        self.assertEqual(len(load_mapping(3)['questions']), 39)
 
     def test_balanced_anchors_and_free_slots(self):
         s = self.schedule
@@ -58,14 +58,45 @@ class MappingTests(unittest.TestCase):
                 self.assertLessEqual(max(c[q] for q in group) - min(c[q] for q in group), 1)
         self.assertLessEqual(max(counts.values()) - min(counts.values()), 1)
         self.assertEqual(len({(section, free) for section, free, _ in s.slots}), 30)
-        self.assertEqual(s.question_ids(10**12), AnchorSchedule(self.rows).question_ids(10**12))
+        self.assertEqual(s.question_ids(10**12), AnchorSchedule(self.rows, 3).question_ids(10**12))
+
+    def test_v4_replaces_first_displayed_indirect_question_exactly_once(self):
+        latest = AnchorSchedule(read_bank(), 4)
+        replacements = Counter()
+        for sequence in range(1, 361):
+            old = self.schedule.question_ids(sequence)
+            expected = old.copy()
+            index = next(i for i, qid in enumerate(old) if self.schedule.by_id[qid]['section'] in (
+                'personality', 'visual_preferences', 'lifestyle'))
+            expected[index] = 851 if 861 in old else 861
+            replacements[expected[index]] += 1
+            self.assertEqual(latest.question_ids(sequence), expected)
+            self.assertEqual(len(set(expected)), 6)
+        self.assertEqual(replacements, {861: 315, 851: 45})
+        self.assertEqual(load_mapping(4)['questions'], self.mapping['questions'])
+
+    def test_v4_profile_requires_dislike_question_and_preserves_signal(self):
+        latest = AnchorSchedule(read_bank(), 4)
+        ids = latest.question_ids(1)
+        questions = [latest.by_id[qid] for qid in ids]
+        answers = {str(q['question_id']): q['options'][0]['value'] for q in questions}
+        profile = build_profile(questions, {**answers, '861': 'vanilla_gourmand'})
+        self.assertEqual(profile['mapping_version'], 'draft-v4')
+        self.assertIn(861, [signal['question_id'] for signal in profile['negative_signals']])
+        old_ids = self.schedule.question_ids(1)
+        old = [self.schedule.by_id[qid] for qid in old_ids]
+        old_answers = {str(q['question_id']): q['options'][0]['value'] for q in old}
+        with self.assertRaises(QuestionnaireError):
+            build_profile(old, old_answers)
 
     def test_preview_anchors_and_no_mapping_leak(self):
         for _ in range(500):
             qs = random_questions()
             ids = [q['question_id'] for q in qs]
             self.assertEqual(ids[0], 131)
-            self.assertEqual(len({q['section'] for q in qs}), 6)
+            self.assertEqual(len(set(ids)), 6)
+            self.assertEqual(len({q['section'] for q in qs}), 5)
+            self.assertIn(861, ids)
             self.assertTrue(set(ids) & set(self.schedule.anchor1))
             self.assertTrue(set(ids) & {qid for group in self.schedule.anchor2.values() for qid in group})
             self.assertTrue(all('signals' not in o for q in qs for o in q['options']))
@@ -74,7 +105,7 @@ class MappingTests(unittest.TestCase):
         ids = [131, 881, 412, 521, 263, 611]
         qs = [self.schedule.by_id[q] for q in ids]
         answers = {'131': 'all', '881': 'oud', '412': 'confidence', '521': 'vanilla', '263': 'fixed_place', '611': 'pop'}
-        p = build_profile(qs, answers)
+        p = build_profile(qs, answers, questionnaire_version=3)
         self.assertEqual(p['filters'], {'allowed_pack_genders': ['men', 'women']})
         self.assertEqual(len(p['positive_signals']), 2)
         self.assertEqual(p['negative_signals'][0]['values'], [114, 760])
@@ -83,9 +114,9 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(p['mapping_version'], 'draft-v3')
         self.assertEqual(p['mapping_sha256'], fingerprint(self.mapping))
         with self.assertRaises(QuestionnaireError):
-            build_profile(qs, {**answers, '131': 'unisex'})
+            build_profile(qs, {**answers, '131': 'unisex'}, questionnaire_version=3)
         with self.assertRaises(QuestionnaireError):
-            build_profile(qs, {**answers, '999': 'x'})
+            build_profile(qs, {**answers, '999': 'x'}, questionnaire_version=3)
         with self.assertRaises(QuestionnaireError):
             build_profile(qs, answers, questionnaire_version=1)
 
@@ -102,7 +133,7 @@ class MappingTests(unittest.TestCase):
             for o in q['options']:
                 answers = {str(x['question_id']): x['options'][0]['value'] for x in qs}
                 answers[str(q['question_id'])] = o['value']
-                p = build_profile(qs, answers)
+                p = build_profile(qs, answers, questionnaire_version=3)
                 actual = [s for s in p['positive_signals'] + p['negative_signals'] if s['question_id'] == q['question_id']]
                 self.assertEqual(actual, [{'question_id': q['question_id'], 'option_value': o['value'], **s} for s in o['signals']])
 
@@ -123,7 +154,7 @@ class MappingTests(unittest.TestCase):
             ids = next(ids for ids in forms if qid in ids)
             questions = [self.schedule.by_id[q] for q in ids]
             answers = {str(q['question_id']): q['options'][0]['value'] for q in questions}
-            profile = build_profile(questions, {**answers, str(qid): value})
+            profile = build_profile(questions, {**answers, str(qid): value}, questionnaire_version=3)
             self.assertIn({'question_id': qid, 'option_value': value, 'field': field, 'mode': mode,
                            'values': values, 'polarity': polarity, 'weight': 1.0, 'evidence_level': 'strong'},
                           profile[polarity + '_signals'])

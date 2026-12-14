@@ -7,11 +7,13 @@ from time import monotonic
 
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
 LEGACY_BANK = DATA_DIR / "sorrad_selected_questions.json"
-VERSION = 3
+V3_BANK = DATA_DIR / "sorrad_selected_questions_v3.json"
+VERSION = 4
 BANK_PATHS = {
     1: LEGACY_BANK,
     2: DATA_DIR / "sorrad_selected_questions_v2.json",
-    3: DATA_DIR / "sorrad_selected_questions_v3.json",
+    3: V3_BANK,
+    4: V3_BANK,
 }
 DEFAULT_BANK = BANK_PATHS[VERSION]
 GENDER_ID = 131

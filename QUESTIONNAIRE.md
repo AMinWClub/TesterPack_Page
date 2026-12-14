@@ -15,11 +15,11 @@ python -m app.services.questionnaire stats
 python -m app.services.questionnaire stats --days 2
 ```
 
-The default source is `data/sorrad_selected_questions_v3.json` (39 questions,
-three gender options). `import` validates the whole bank before database writes,
+Bank v4 uses the question definitions in `data/sorrad_selected_questions_v3.json`
+and a new assignment policy. `import` validates the whole bank before database writes,
 creates the unique allocation index, then publishes a complete immutable bank.
-Repeating the import with identical content is safe. Versions 2 and 3 each bind
-to their bundled bank and anchored policy. Versions 1 and 2 can still be imported
+Repeating the import with identical content is safe. Versions 2, 3 and 4 bind
+to their bundled questions and anchored policy. Prior versions can still be imported
 explicitly with `--version`. See [QUESTIONNAIRE_MAPPING.md](QUESTIONNAIRE_MAPPING.md)
 for publication and profile extraction. New Flow v2 assignments use the latest
 published supported bank. Existing assignments resolve their saved version.

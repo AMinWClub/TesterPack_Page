@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from .bank import BANK_PATHS, DATA_DIR, GENDER_ID, VERSION, QuestionnaireError, fingerprint, read_bank, validate_bank
 
-MAPPING_VERSIONS = {2: 'draft-v2', 3: 'draft-v3'}
+MAPPING_VERSIONS = {2: 'draft-v2', 3: 'draft-v3', 4: 'draft-v4'}
 WEIGHTS = {'strong': 1.0, 'medium': 0.7, 'weak': 0.35, 'research_only': 0.0}
 MODES = {'mainAccords': {'any_max'}, 'descriptiveTags': {'any_max'},
          'notes': {'any_present'}, 'sillage': {'target', 'avoid_high'},
@@ -58,9 +58,15 @@ def validate_mapping(mapping, rows):
                 if mode == 'day_night_share':
                     require(len(values) == 1 and values[0] in ('day', 'night'), 'Invalid time target')
     policy = mapping['selection_policy']
-    require(policy['version'] == 'controlled-random-v1' and policy['fixed_question_id'] == GENDER_ID
-            and policy['additional_questions'] == 5 and policy['unique_sections'] is True
+    uses_replacement = version == 4
+    unique_sections = not uses_replacement
+    policy_version = 'controlled-random-v2' if uses_replacement else 'controlled-random-v1'
+    require(policy['version'] == policy_version and policy['fixed_question_id'] == GENDER_ID
+            and policy['additional_questions'] == 5 and policy['unique_sections'] is unique_sections
             and policy['remaining']['count'] == 3, 'Invalid allocation policy')
+    replacement = {'question_id': 861, 'if_already_selected': 851,
+                   'replace_sections': ['personality', 'visual_preferences', 'lifestyle']} if uses_replacement else None
+    require(policy.get('direct_olfactory_replacement') == replacement, 'Invalid direct olfactory replacement')
     a1 = policy['anchor_1']; a2 = policy['anchor_2']
     require(a1['section'] == 'olfactory_preferences' and a1['question_ids'] == [q['question_id'] for q in rows if q['section'] == a1['section']], 'Invalid first anchor')
     groups = a2['eligible_question_ids_by_section']
@@ -100,9 +106,16 @@ def build_profile(questions, answers, *, questionnaire_version=VERSION):
     """
     mapping = _load(questionnaire_version)
     by_id = {q['question_id']: q for q in mapping['questions']}
-    require(isinstance(questions, list) and len(questions) == 6 and questions[0]['question_id'] == GENDER_ID
-            and len({q['section'] for q in questions}) == 6, 'Invalid profile form')
+    require(isinstance(questions, list) and len(questions) == 6 and questions[0]['question_id'] == GENDER_ID,
+            'Invalid profile form')
     ids = [q['question_id'] for q in questions]
+    sections = [q['section'] for q in questions]
+    replacement = mapping['selection_policy'].get('direct_olfactory_replacement')
+    if replacement:
+        require(len(set(ids)) == 6 and len(set(sections)) == 5 and sections.count('olfactory_preferences') == 2
+                and replacement['question_id'] in ids, 'Invalid profile form')
+    else:
+        require(len(set(sections)) == 6, 'Invalid profile form')
     require(isinstance(answers, dict) and set(answers) == {str(qid) for qid in ids}, 'Incomplete or extra answers')
     profile = {'questionnaire_version': questionnaire_version, 'mapping_version': mapping['mapping_version'],
                'mapping_sha256': fingerprint(mapping), 'filters': {}, 'positive_signals': [],

@@ -20,25 +20,27 @@ See [scoring and allocation](PACK_MATCHER.md).
   liked or disliked note in questions 871 and 881. Aromatic measures recorded
   `mainAccords` strength. Orchid measures presence of note ID `154`. The new
   choices use strong evidence (`1.0`). Bank v3 keeps the six-question schedule.
+- `data/questionnaire_mappings/v4.json` binds version 4 to the same question
+  definitions and signals as v3, with a different six-question assignment policy.
 
-Deploy the v3-compatible API to every instance, then publish the bank in the
+Deploy the v4-compatible API to every instance, then publish the bank in the
 intended environment from the repo root:
 
 ```bash
-python -m app.services.questionnaire import --version 3
-python -m app.services.questionnaire stats --version 3
+python -m app.services.questionnaire import --version 4
+python -m app.services.questionnaire stats --version 4
 ```
 
 Import publishes an immutable bank using the existing collections and index.
 The staged flow uses the latest published supported bank for new assignments
-and the saved bank and mapping for existing ones. Production stays on bank v2
-for new assignments until bank v3 is imported. The `/catalog-v2` preview uses
-the bundled bank and mapping and can exercise the new options before publication.
+and the saved bank and mapping for existing ones. Bank v4 takes effect for
+new assignments on import. The `/catalog-v2` preview uses the bundled bank
+and mapping and can exercise the new schedule before publication.
 Flow v2 keeps `TESTER_SELECTION_FLOW_VERSION=2` independently of the bank version.
 
 ## Allocation
 
-Question 131 is first, then one question from olfactory_preferences (anchor 1),
+The base form starts with question 131, uses one question from olfactory_preferences (anchor 1),
 one from the eligible desired_identity/sensory_preferences/fragrance_behavior
 sections (anchor 2), plus three distinct unused sections. The existing atomic
 sequence allocation is retained. The anchored schedule rotates anchor-2 sections and
@@ -49,8 +51,12 @@ by at most one; combined counts need not be equal because anchors are favored.
 The five questions after gender are deterministically rotated. Historical
 allocation does not need to be scanned. Research-only questions are still
 eligible for free slots; no extra cap is imposed. The balance applies to
-assignments, not answers received. The preview instead uses the same anchor
-eligibility with fresh random sampling, no database writes.
+assignments, not answers received. Bank v4 then replaces the first displayed
+question from personality, visual preferences, or lifestyle with question 861
+(disliked fragrance family). If the initial form already contains question 861,
+the replacement is question 851 (preferred fragrance family). This leaves six
+distinct question IDs, including two from olfactory preferences. The preview
+applies the same replacement to a randomly sampled base form in memory.
 
 ## Server-only profile interface
 
@@ -59,10 +65,10 @@ For direct offline use:
 ```python
 from app.services.questionnaire.mapping import build_profile, load_mapping
 
-mapping = load_mapping(3)  # defensive copy; cached validated data
+mapping = load_mapping(4)  # defensive copy; cached validated data
 # questions: the six public definitions in displayed order
 # answers: {"131": "masculine", ...} with all six IDs, string keys and values
-profile = build_profile(questions, answers, questionnaire_version=3)
+profile = build_profile(questions, answers, questionnaire_version=4)
 ```
 
 The engine checks the exact versioned question/option definitions, selected

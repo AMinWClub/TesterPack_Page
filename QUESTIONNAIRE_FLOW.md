@@ -27,16 +27,16 @@ Cron schedule, release rules, deadlines, collections and indexes apply.
 
 ## Bank and assignment
 
-Deploy API code that supports questionnaire bank v3 on every instance before
+Deploy API code that supports questionnaire bank v4 on every instance before
 publishing it in the target `APP_ENV`:
 
 ```bash
-python -m app.services.questionnaire import --version 3
+python -m app.services.questionnaire import --version 4
 ```
 
-This is safe to repeat for the same bank. Before publication, new orders continue
-to receive the published v2 bank. After publication, new assignments use bank v3
-and their own sequence. Both banks remain available for saved assignments.
+This is safe to repeat for the same bank. Before publication, new orders receive
+the latest available prior bank. After publication, new assignments use bank v4
+and its own sequence. Saved assignments use their original bank and schedule.
 `TESTER_SELECTION_FLOW_VERSION=2` enables the staged flow independently of the
 bank version. The first active authenticated context allocates the six questions.
 Subsequent contexts read that same assignment. An expired or
