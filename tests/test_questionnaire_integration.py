@@ -7,7 +7,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from app.services.questionnaire.bank import LEGACY_BANK, QuestionnaireError, Schedule, read_bank
+from app.services.questionnaire.bank import BANK_PATHS, LEGACY_BANK, QuestionnaireError, Schedule, read_bank
 
 
 @unittest.skipUnless(os.getenv('TESTER_RUN_QUESTIONNAIRE_INTEGRATION') == '1',
@@ -36,8 +36,24 @@ class QuestionnaireMongoTests(unittest.IsolatedAsyncioTestCase):
         changed[0]['question'] += '!'
         with self.assertRaises(QuestionnaireError):
             await self.repo.import_bank(self.db, changed, 1)
-        self.assertTrue((await self.repo.import_bank(self.db, changed, 3))['created'])
+        self.assertTrue((await self.repo.import_bank(self.db, changed, 4))['created'])
         self.assertEqual(await self.db[self.repo.BANKS].count_documents({}), 2)
+
+    async def test_publishing_v3_keeps_prior_assignments_and_upgrades_new_ones(self):
+        await self.repo.import_bank(self.db, read_bank(BANK_PATHS[2]), 2)
+        old_order = self.ObjectId()
+        await self.repo.get_or_assign(self.db, old_order)
+        old = await self.repo.get_assignment(self.db, old_order)
+        self.assertEqual(old['questionnaire_version'], 2)
+        self.assertEqual(old['sequence'], 1)
+        self.assertTrue((await self.repo.import_bank(self.db, read_bank(BANK_PATHS[3]), 3))['created'])
+        self.assertEqual(await self.repo.get_or_assign(self.db, old_order), old)
+        self.assertEqual(await self.repo.get_assignment(self.db, old_order), old)
+        new_orders = [await self.repo.get_or_assign(self.db, self.ObjectId()) for _ in range(4)]
+        self.assertEqual([row['questionnaire_version'] for row in new_orders], [3] * 4)
+        self.assertEqual([row['sequence'] for row in new_orders], [1, 2, 3, 4])
+        family = next(q for q in new_orders[-1]['questions'] if q['question_id'] == 851)
+        self.assertIn('aromatic', [o['value'] for o in family['options']])
 
     async def test_concurrency_no_gaps_and_stable_assignment(self):
         await self.repo.import_bank(self.db, self.rows, 1)

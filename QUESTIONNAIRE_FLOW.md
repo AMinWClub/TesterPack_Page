@@ -16,8 +16,8 @@ slot for odd totals. With a total of 1, the matcher is skipped after the form.
 New v2 links accept a total of 1–21 (at most ten matcher slots). Version 1
 continues to accept the original range of 1–498.
 
-Deploy the API and worker with `TESTER_SELECTION_FLOW_VERSION=1`. Set the
-intended `APP_ENV` and import bank v2 as shown below. In staging, verify a newly
+Deploy the API and worker with `TESTER_SELECTION_FLOW_VERSION=1` for an initial
+rollout. Set the intended `APP_ENV` and publish the current bank as shown below. In staging, verify a newly
 issued link can load its assigned form, match against eligible stock, and submit
 the combined pack. To opt in for new production links, set
 `TESTER_SELECTION_FLOW_VERSION=2` for the process that issues links and keep
@@ -27,16 +27,19 @@ Cron schedule, release rules, deadlines, collections and indexes apply.
 
 ## Bank and assignment
 
-Before testing v2, import the existing immutable bank into the correct APP_ENV:
+Deploy API code that supports questionnaire bank v3 on every instance before
+publishing it in the target `APP_ENV`:
 
 ```bash
-python -m app.services.questionnaire import
+python -m app.services.questionnaire import --version 3
 ```
 
-This is safe to repeat for the same bank. Existing unique assignment index is
-required. No assignment is created at SMS/link issuance. On the first active,
-authenticated context request, the existing `get_or_assign` allocates the order's
-six questions. Subsequent contexts read that same assignment. An expired or
+This is safe to repeat for the same bank. Before publication, new orders continue
+to receive the published v2 bank. After publication, new assignments use bank v3
+and their own sequence. Both banks remain available for saved assignments.
+`TESTER_SELECTION_FLOW_VERSION=2` enables the staged flow independently of the
+bank version. The first active authenticated context allocates the six questions.
+Subsequent contexts read that same assignment. An expired or
 awaiting-SMS context does not allocate a questionnaire. A deadline can expire
 while an assignment is being allocated; that assignment may remain unused, but
 the selection-stage mutation is deadline-guarded. Do not delete assignment rows.

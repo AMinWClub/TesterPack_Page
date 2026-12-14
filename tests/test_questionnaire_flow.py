@@ -13,8 +13,8 @@ from app.services.matcher.pack_allocation import VERSION as ALLOCATION_VERSION
 from app.services.matcher.pack_matching import load_packs
 from app.services.matcher.production_log import logger as matcher_logger
 from app.services.questionnaire import flow
-from app.services.questionnaire.bank import LEGACY_BANK, Schedule, read_bank
-from app.services.questionnaire.anchors import AnchorSchedule
+from app.services.questionnaire.bank import BANK_PATHS, read_bank
+from app.services.questionnaire.anchors import schedule_for
 from app.workers import tester_sms as worker
 from tests import test_selections as fixtures
 
@@ -26,12 +26,12 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
     selection = fixtures.SelectionTests.selection
     freeze_window = fixtures.SelectionTests.freeze_window
 
-    def enable_v2(self, total=6, bank_version=1):
+    def enable_v2(self, total=6, bank_version=1, sequence=1):
         customer, matcher = flow.split_capacity(total)
         self.selection.update(flow_version=2, flow_stage='not_started', flow_revision=0,
                               required_count=total, customer_count=customer, matcher_count=matcher)
-        schedule = AnchorSchedule(read_bank()) if bank_version == 2 else Schedule(read_bank(LEGACY_BANK))
-        ids = schedule.question_ids(1)
+        schedule = schedule_for(read_bank(BANK_PATHS[bank_version]), bank_version)
+        ids = schedule.question_ids(sequence)
         form = {'questionnaire_version': bank_version, 'question_ids': ids, 'questions': [schedule.by_id[q] for q in ids]}
         for method in ('get_or_assign', 'get_assignment'):
             p = patch.object(flow, method, new_callable=AsyncMock, return_value=form)
@@ -199,6 +199,28 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         return [{'pid': pid, 'name': f'Test {pid}'} for pid in sorted({
             slot['pid'] for pack in load_packs()['packs'] for slot in pack['slots']
         })]
+
+    async def test_v3_aromatic_option_reaches_live_matcher_from_saved_answers(self):
+        form = self.enable_v2(bank_version=3, sequence=4)
+        context = (await self.call())[1]['selection']
+        question = next(q for q in context['questions'] if q['question_id'] == 851)
+        self.assertIn('aromatic', [o['value'] for o in question['options']])
+        self.assertEqual(context['questionnaire']['version'], 3)
+        for q in form['questions']:
+            await self.step('questionnaire/answer', question_id=q['question_id'],
+                            value='aromatic' if q['question_id'] == 851 else q['options'][0]['value'])
+        stock = self.production_stock()
+        self.fresh_catalog.return_value = stock
+        target = next(p for p in load_packs()['packs'] if p['pack_id'] == 'M04')
+        pids = {s['pid'] for s in target['slots'] if s['band'] == 'core'}
+        features = {row['pid']: {'mainAccords': {'aromatic' if row['pid'] in pids else 'woody': 1}} for row in stock}
+        with patch.object(flow, 'PackCatalog', return_value=SimpleNamespace(get=AsyncMock(return_value=features))):
+            result = await self.step('questionnaire/complete')
+        self.assertEqual(result['flow_stage'], 'customer_selection')
+        matcher = self.selection['matcher']
+        self.assertEqual(matcher['profile']['mapping_version'], 'draft-v3')
+        self.assertIn(['aromatic'], [signal['values'] for signal in matcher['profile']['positive_signals']])
+        self.assertEqual(matcher['allocated_pack_id'], 'M04')
 
     async def test_failed_production_match_retries_concurrently_and_keeps_result(self):
         form = self.enable_v2(6, bank_version=2)

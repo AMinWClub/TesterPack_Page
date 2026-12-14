@@ -19,7 +19,7 @@ from app.services.matcher.history import clean_pid
 from app.services.matcher.pack_catalog import PackCatalog
 from app.services.matcher.production_log import MatcherEvents
 from .bank import QuestionnaireError
-from .mapping import build_profile
+from .mapping import MAPPING_VERSIONS, build_profile
 from .flow_rules import complete_answers, split_capacity, valid_answer
 from .repository import get_assignment, get_or_assign
 
@@ -177,9 +177,10 @@ async def complete(db, settings, token, revision, *, pack_catalog=None):
         s.fail(422, 'incomplete_questionnaire', 'به تمام سؤال‌ها پاسخ دهید.')
     questionnaire['completed_at'] = window['now']
     matcher = {'status': 'pending', 'answer_revision': questionnaire['revision']}
-    if questionnaire['version'] == 2:
+    if questionnaire['version'] in MAPPING_VERSIONS:
         try:
-            matcher['profile'] = build_profile(form['questions'], {k: v['value'] for k, v in questionnaire['answers'].items()}, questionnaire_version=2)
+            matcher['profile'] = build_profile(form['questions'], {k: v['value'] for k, v in questionnaire['answers'].items()},
+                                               questionnaire_version=questionnaire['version'])
         except QuestionnaireError:
             s.fail(503, 'questionnaire_unavailable', 'پرسشنامه موقتاً در دسترس نیست.')
     fields = {'questionnaire': questionnaire, 'flow_stage': 'matching', 'matcher': matcher}
@@ -187,7 +188,7 @@ async def complete(db, settings, token, revision, *, pack_catalog=None):
         fields.update(flow_stage='customer_selection', matcher={**matcher, 'status': 'completed', 'version': 'none',
                       'selected_pids': [], 'completed_at': window['now']}, customer={'selected_pids': []})
     updated = await write_step(collections, selection, window, fields)
-    if updated['flow_stage'] == 'matching' and questionnaire['version'] == 2:
+    if updated['flow_stage'] == 'matching' and 'profile' in matcher:
         return await run_match(db, settings, token, updated['flow_revision'], pack_catalog=pack_catalog, known_form=form)
     return await s.context(db, settings, token, known_form=form)
 

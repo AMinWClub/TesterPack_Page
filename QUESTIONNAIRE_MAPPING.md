@@ -15,34 +15,33 @@ See [scoring and allocation](PACK_MATCHER.md).
   `original_source_sha256` retains the original reference, and
   `questionnaire_version: 2` binds it to the new bank. Mapping version remains
   `draft-v2`. The proposal status is not a claim of empirical validation.
+- `data/sorrad_selected_questions_v3.json` and `data/questionnaire_mappings/v3.json`:
+  bank v3 adds the aromatic family preference in question 851 and orchid as a
+  liked or disliked note in questions 871 and 881. Aromatic measures recorded
+  `mainAccords` strength. Orchid measures presence of note ID `154`. The new
+  choices use strong evidence (`1.0`). Bank v3 keeps the six-question schedule.
 
-Use the existing environment, from the repo root:
+Deploy the v3-compatible API to every instance, then publish the bank in the
+intended environment from the repo root:
 
 ```bash
-python -m app.services.questionnaire import --version 2
-python -m app.services.questionnaire stats --version 2
+python -m app.services.questionnaire import --version 3
+python -m app.services.questionnaire stats --version 3
 ```
 
-Import creates an immutable version-2 document, using the existing collections
-and index. It never edits v1. If v2 is already occupied by different data,
-import refuses; do not delete or replace an assigned version. If v1 was manually
-edited in MongoDB, check its integrity and historical assignments separately;
-this patch does not repair or rewrite it. Back up before any manual migration.
-
-No new environment setting, cron, dependency, collection or order field is needed.
-Restart the web service to load the new code. Keep
-`TESTER_SELECTION_FLOW_VERSION=1` until the real matcher and customer UI exist.
-The preview works from local files even before the DB import; the real staged
-flow requires the version-2 bank imported. An existing assignment is always
-resolved using its stored version (v1 retains the original scheduler). Do not
-edit the mapping or bank in place; introduce a new version and schedule for changes.
+Import publishes an immutable bank using the existing collections and index.
+The staged flow uses the latest published supported bank for new assignments
+and the saved bank and mapping for existing ones. Production stays on bank v2
+for new assignments until bank v3 is imported. The `/catalog-v2` preview uses
+the bundled bank and mapping and can exercise the new options before publication.
+Flow v2 keeps `TESTER_SELECTION_FLOW_VERSION=2` independently of the bank version.
 
 ## Allocation
 
 Question 131 is first, then one question from olfactory_preferences (anchor 1),
 one from the eligible desired_identity/sensory_preferences/fragrance_behavior
 sections (anchor 2), plus three distinct unused sections. The existing atomic
-sequence allocation is retained. Version 2 rotates anchor-2 sections and
+sequence allocation is retained. The anchored schedule rotates anchor-2 sections and
 covers all 30 pairs of (anchor-2 section, remaining section triple) per 30-form
 block. Each role rotates its questions independently: anchor 1, each anchor-2
 section, and each free section. Prefix counts within each role/group differ
@@ -60,10 +59,10 @@ For direct offline use:
 ```python
 from app.services.questionnaire.mapping import build_profile, load_mapping
 
-mapping = load_mapping()  # defensive copy; cached validated data
+mapping = load_mapping(3)  # defensive copy; cached validated data
 # questions: the six public definitions in displayed order
 # answers: {"131": "masculine", ...} with all six IDs, string keys and values
-profile = build_profile(questions, answers, questionnaire_version=2)
+profile = build_profile(questions, answers, questionnaire_version=3)
 ```
 
 The engine checks the exact versioned question/option definitions, selected

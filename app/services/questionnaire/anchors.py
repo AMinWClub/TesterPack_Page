@@ -1,10 +1,10 @@
-"""Version-2 allocation: deterministic balance by role; random preview only."""
+"""Anchored allocation: deterministic balance by role; random preview only."""
 from collections import Counter
 from itertools import combinations
 from random import choice, sample, shuffle
 
-from .bank import GENDER_ID, SECTIONS, Schedule, QuestionnaireError, positive_int, fingerprint
-from .mapping import load_mapping
+from .bank import GENDER_ID, SECTIONS, VERSION, Schedule, QuestionnaireError, positive_int, fingerprint
+from .mapping import MAPPING_VERSIONS, load_mapping
 
 
 class AnchorSchedule(Schedule):
@@ -12,13 +12,13 @@ class AnchorSchedule(Schedule):
 
     Anchor 1, anchor 2 within each eligible section, and each free section have
     independent round-robin positions. Allocation is O(1) in history length.
-    This policy is frozen for bank version 2; do not change it in place.
+    The policy is frozen separately for each anchored bank version.
     """
-    def __init__(self, rows):
+    def __init__(self, rows, version=VERSION):
         super().__init__(rows)
-        mapping = load_mapping()
+        mapping = load_mapping(version)
         if fingerprint(self.rows) != mapping['source_sha256']:
-            raise QuestionnaireError('Anchor schedule requires the exact v2 bank')
+            raise QuestionnaireError(f'Anchor schedule requires the exact bank for version {version}')
         policy = mapping['selection_policy']
         self.anchor1 = policy['anchor_1']['question_ids']
         self.anchor2 = policy['anchor_2']['eligible_question_ids_by_section']
@@ -56,6 +56,4 @@ class AnchorSchedule(Schedule):
 
 
 def schedule_for(rows, version):
-    # Legacy versions retain the original scheduling algorithm. Version 2 is
-    # reserved for the exact anchored bank; new policies need a new version.
-    return AnchorSchedule(rows) if version == 2 else Schedule(rows)
+    return AnchorSchedule(rows, version) if version in MAPPING_VERSIONS else Schedule(rows)

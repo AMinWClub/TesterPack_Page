@@ -13,6 +13,7 @@ from pymongo.write_concern import WriteConcern
 from .bank import GENDER_ID, VERSION, QuestionnaireError, ScheduleCache, fingerprint, positive_int
 
 from .anchors import schedule_for
+from .mapping import MAPPING_VERSIONS
 
 BANKS = "tester_questions"
 ASSIGNMENTS = "tester_questionnaire_assignments"
@@ -80,19 +81,26 @@ async def get_assignment(db, order_id):
     return await resolve(db, banks, existing)
 
 
-async def get_or_assign(db, order_id, version=VERSION):
+async def get_or_assign(db, order_id, version=None):
     """Allocate once per order. This is an internal service, NOT an auth boundary.
 
     No separate counter: a single insert claims the next sequence AND the order.
     Concurrent collisions retry against the latest committed tail, with bounded waits.
     Never delete assignment rows or reset a live version's sequence.
     """
-    if not isinstance(order_id, ObjectId) or not positive_int(version):
+    if not isinstance(order_id, ObjectId) or (version is not None and not positive_int(version)):
         raise QuestionnaireError("Expected an order ObjectId and positive bank version")
     banks, assignments = collections(db)
     existing = await assignments.find_one({"_id": order_id})
     if existing is not None:
         return await resolve(db, banks, existing)
+    if version is None:
+        # Publishing a new bank activates it only for orders without an assignment.
+        published = await banks.find_one({"_id": {"$in": list(MAPPING_VERSIONS)}}, {"_id": 1},
+                                         sort=[("_id", DESCENDING)])
+        if published is None:
+            raise QuestionnaireError("No supported anchored bank has been imported")
+        version = published["_id"]
     schedule = await load_schedule(banks, version)
     # Fail closed if an operator removed the critical uniqueness constraint.
     index = (await assignments.index_information()).get(SEQUENCE_INDEX, {})

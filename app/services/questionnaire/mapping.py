@@ -3,9 +3,9 @@ import json
 from copy import deepcopy
 from functools import lru_cache
 
-from .bank import DATA_DIR, GENDER_ID, SECTIONS, QuestionnaireError, fingerprint, read_bank, validate_bank
+from .bank import BANK_PATHS, DATA_DIR, GENDER_ID, VERSION, QuestionnaireError, fingerprint, read_bank, validate_bank
 
-MAPPING_PATH = DATA_DIR / 'questionnaire_mappings' / 'v2.json'
+MAPPING_VERSIONS = {2: 'draft-v2', 3: 'draft-v3'}
 WEIGHTS = {'strong': 1.0, 'medium': 0.7, 'weak': 0.35, 'research_only': 0.0}
 MODES = {'mainAccords': {'any_max'}, 'descriptiveTags': {'any_max'},
          'notes': {'any_present'}, 'sillage': {'target', 'avoid_high'},
@@ -25,8 +25,9 @@ def question_shape(q):
 
 def validate_mapping(mapping, rows):
     rows = validate_bank(rows)
-    require(mapping.get('schema_version') == 1 and mapping.get('questionnaire_version') == 2
-            and mapping.get('mapping_version') == 'draft-v2', 'Unsupported mapping version')
+    version = mapping.get('questionnaire_version')
+    require(mapping.get('schema_version') == 1 and type(version) is int and version in MAPPING_VERSIONS
+            and mapping.get('mapping_version') == MAPPING_VERSIONS[version], 'Unsupported mapping version')
     require(mapping.get('source_sha256') == fingerprint(rows), 'Mapping bank fingerprint mismatch')
     require(mapping.get('weight_levels') == WEIGHTS, 'Invalid weight levels')
     questions = mapping['questions']
@@ -74,33 +75,36 @@ def validate_mapping(mapping, rows):
     return mapping
 
 
-@lru_cache(maxsize=1)
-def _load():
+@lru_cache(maxsize=len(MAPPING_VERSIONS))
+def _load(version):
+    require(type(version) is int and version in MAPPING_VERSIONS, 'No mapping for this bank version')
+    path = DATA_DIR / 'questionnaire_mappings' / f'v{version}.json'
     try:
-        return validate_mapping(json.loads(MAPPING_PATH.read_text(encoding='utf-8')), read_bank())
+        mapping = json.loads(path.read_text(encoding='utf-8'))
+        require(mapping.get('questionnaire_version') == version, 'Mapping does not match the requested bank version')
+        return validate_mapping(mapping, read_bank(BANK_PATHS[version]))
     except (OSError, KeyError, TypeError, ValueError) as exc:
         raise QuestionnaireError(f'Invalid questionnaire mapping: {exc}') from exc
 
 
-def load_mapping():
-    """Return a defensive copy. The validated file is read once per process."""
-    return deepcopy(_load())
+def load_mapping(version=VERSION):
+    """Return a defensive copy of the validated mapping for this bank version."""
+    return deepcopy(_load(version))
 
 
-def build_profile(questions, answers, *, questionnaire_version=2):
+def build_profile(questions, answers, *, questionnaire_version=VERSION):
     """Six assigned public questions and {str(question_id): option_value}.
 
     Preserve evidence exactly; no deduplication, scoring, confidence, or fallback
     here. These depend on the candidate pool and belong to the caller's matcher.
     """
-    require(questionnaire_version == 2, 'No mapping for this bank version')
-    mapping = _load()
+    mapping = _load(questionnaire_version)
     by_id = {q['question_id']: q for q in mapping['questions']}
     require(isinstance(questions, list) and len(questions) == 6 and questions[0]['question_id'] == GENDER_ID
             and len({q['section'] for q in questions}) == 6, 'Invalid profile form')
     ids = [q['question_id'] for q in questions]
     require(isinstance(answers, dict) and set(answers) == {str(qid) for qid in ids}, 'Incomplete or extra answers')
-    profile = {'questionnaire_version': 2, 'mapping_version': mapping['mapping_version'],
+    profile = {'questionnaire_version': questionnaire_version, 'mapping_version': mapping['mapping_version'],
                'mapping_sha256': fingerprint(mapping), 'filters': {}, 'positive_signals': [],
                'negative_signals': [], 'raw_answers': []}
     for q in questions:

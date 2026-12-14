@@ -2,7 +2,7 @@ import copy
 import unittest
 from collections import Counter
 
-from app.services.questionnaire.bank import LEGACY_BANK, QuestionnaireError, fingerprint, read_bank
+from app.services.questionnaire.bank import BANK_PATHS, LEGACY_BANK, QuestionnaireError, fingerprint, read_bank
 from app.services.questionnaire.anchors import AnchorSchedule, schedule_for
 from app.services.questionnaire.mapping import build_profile, load_mapping, validate_mapping
 from app.catalog_preview import random_questions
@@ -80,7 +80,7 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(p['negative_signals'][0]['values'], [114, 760])
         self.assertEqual(len(p['raw_answers']), 6)
         self.assertEqual(p['raw_answers'][1]['shown_options'], qs[1]['options'])
-        self.assertEqual(p['mapping_version'], 'draft-v2')
+        self.assertEqual(p['mapping_version'], 'draft-v3')
         self.assertEqual(p['mapping_sha256'], fingerprint(self.mapping))
         with self.assertRaises(QuestionnaireError):
             build_profile(qs, {**answers, '131': 'unisex'})
@@ -90,7 +90,7 @@ class MappingTests(unittest.TestCase):
             build_profile(qs, answers, questionnaire_version=1)
 
     def test_every_option_extracts_exact_signals(self):
-        # Test all 309 options against valid six-question forms, independent of
+        # Test every option against valid six-question forms, independent of
         # allocation order. The engine must preserve rather than infer evidence.
         for q in self.mapping['questions']:
             if q['question_id'] == 131:
@@ -105,3 +105,29 @@ class MappingTests(unittest.TestCase):
                 p = build_profile(qs, answers)
                 actual = [s for s in p['positive_signals'] + p['negative_signals'] if s['question_id'] == q['question_id']]
                 self.assertEqual(actual, [{'question_id': q['question_id'], 'option_value': o['value'], **s} for s in o['signals']])
+
+    def test_v3_adds_aromatic_and_both_orchid_preferences_without_changing_v2(self):
+        previous = schedule_for(read_bank(BANK_PATHS[2]), 2)
+        previous_mapping = load_mapping(2)
+        additions = {851: ('aromatic', 'mainAccords', 'any_max', ['aromatic'], 'positive'),
+                     871: ('orchid', 'notes', 'any_present', [154], 'positive'),
+                     881: ('orchid', 'notes', 'any_present', [154], 'negative')}
+        forms = [self.schedule.question_ids(seq) for seq in range(1, 9)]
+        for before, after in zip(previous_mapping['questions'], self.mapping['questions'], strict=True):
+            qid = before['question_id']
+            if qid not in additions:
+                self.assertEqual(before, after)
+                continue
+            value, field, mode, values, polarity = additions[qid]
+            self.assertEqual(before, {**after, 'options': [o for o in after['options'] if o['value'] != value]})
+            ids = next(ids for ids in forms if qid in ids)
+            questions = [self.schedule.by_id[q] for q in ids]
+            answers = {str(q['question_id']): q['options'][0]['value'] for q in questions}
+            profile = build_profile(questions, {**answers, str(qid): value})
+            self.assertIn({'question_id': qid, 'option_value': value, 'field': field, 'mode': mode,
+                           'values': values, 'polarity': polarity, 'weight': 1.0, 'evidence_level': 'strong'},
+                          profile[polarity + '_signals'])
+            old_questions = [previous.by_id[q] for q in ids]
+            self.assertEqual(build_profile(old_questions, answers, questionnaire_version=2)['mapping_version'], 'draft-v2')
+            with self.assertRaises(QuestionnaireError):
+                build_profile(old_questions, {**answers, str(qid): value}, questionnaire_version=2)
