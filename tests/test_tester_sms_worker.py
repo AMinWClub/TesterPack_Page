@@ -310,7 +310,7 @@ class FakeCollection:
                     result[key] = expression(value, result)
         return result
 
-    def find(self, query):
+    def find(self, query, projection=None, **kwargs):
         return FakeCursor([document for document in self.documents if matches(document, query)])
 
     async def update_one(self, query, update, upsert=False, **kwargs):

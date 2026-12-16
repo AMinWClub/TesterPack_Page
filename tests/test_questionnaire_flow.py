@@ -336,7 +336,10 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_purchased_perfume_is_replaced_inside_the_matched_pack(self):
         form = self.enable_v2(bank_version=2)
-        self.stored_order['product_id'] = [7608, ' 7 ', '7608', None]
+        self.stored_order['product_id'] = [' 7 ', None]
+        self.db['preprocess_orders'].documents.append(fixtures.order(
+            state='not_seen', product_id=[7608], recommended_products=['previous tester']))
+        self.db['products_api'].documents.append({'pid': '19', 'name': 'previous tester'})
         pack = next(pack for pack in load_packs()['packs'] if pack['pack_id'] == 'W08')
         stock = self.production_stock()
         eligible = {'7610'} | {next(slot['pid'] for slot in pack['slots'] if slot['band'] == band and slot['pid'] != '7610')
@@ -355,7 +358,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(matcher['allocated_pack_id'], 'W08')
         self.assertEqual(len(matcher['selected_pids']), 3)
         self.assertEqual(set(matcher['selected_pids']), eligible - {'7610'})
-        self.assertEqual(result['purchased_excluded_pids'], ['7', '7608', '7610'])
+        self.assertEqual(result['purchased_excluded_pids'], ['19', '7', '7608', '7610'])
         for pid in result['purchased_excluded_pids']:
             status, body, _ = await self.call('draft', revision=result['flow_revision'], pids=[pid])
             self.assertEqual((status, body['detail']['code']), (422, 'purchased_product'))

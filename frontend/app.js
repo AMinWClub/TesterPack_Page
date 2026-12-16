@@ -812,7 +812,7 @@ async function loadPersonalRecommendations() {
     const result = await selectionApi('recommendations');
     if (!Array.isArray(result.pids) || result.pids.length > 20
         || !result.pids.every(pid => typeof pid === 'string' && pid.length > 0 && pid.length <= 128)) return;
-    const ids = [...new Set(result.pids)].filter(pid => productsByPid.has(pid));
+    const ids = [...new Set(result.pids)].filter(pid => productsByPid.has(pid) && !fixedHas(pid));
     if (selectionState !== 'pending' || !ids.length) return;
     recommendedPids = ids;
     recommendedPidSet = new Set(ids);
@@ -980,7 +980,11 @@ function applySelectionContext(data) {
   if (!['active', 'expired', 'awaiting_sms', 'review_required', 'submitted'].includes(availability)) throw new Error('Invalid window');
   if (availability === 'active' && (!Number.isFinite(data.selection.remaining_seconds) || data.selection.remaining_seconds <= 0)) throw new Error('Invalid window');
   if (isQuestionnaireSelection) restoreFlowSelections(data.selection, data.order.tester_count);
-  else if (status !== 'submitted') MAX_TESTERS = data.order.tester_count;
+  else if (status !== 'submitted') {
+    MAX_TESTERS = data.order.tester_count;
+    setCatalogExclusions(data.selection.purchased_excluded_pids || []);
+    if (availability === 'active') selected.splice(0, selected.length, ...selected.filter(pid => !fixedHas(pid)));
+  }
   const displayCount = isQuestionnaireSelection ? MAX_TESTERS : data.order.tester_count;
   $$('[data-tester-count]').forEach(node => { node.textContent = farsiNumber(displayCount); });
   selectionDeadline = performance.now() + Math.max(0, (data.selection.remaining_seconds || 0) * 1000 - (data.requestDurationMs || 0));

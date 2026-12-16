@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 COUNT = TESTER_SELECTION_COUNT
 ORDER_MARKER = "tester_selection_submission_id"
 ORDER_WRITTEN_AT = "tester_selection_written_at"
-ORDER_PROJECTION = {key: 1 for key in ("_id", "state", "id", "first_name", "last_name", "phone", "product_id", "recommended_products", ORDER_MARKER, ORDER_WRITTEN_AT)}
+ORDER_PROJECTION = {key: 1 for key in ("_id", "state", "id", "first_name", "last_name", "phone", "product_id", "product_name", "recommended_products", ORDER_MARKER, ORDER_WRITTEN_AT)}
 SIMPLE = Collation(locale="simple")
 
 
@@ -177,7 +177,7 @@ def owns_order(selection, order):
             and order.get("recommended_products") == selection["selected_names"])
 
 
-def response_context(selection, order, window=None):
+def response_context(selection, order, window=None, *, purchased=None):
     if selection["status"] == "submitted":
         availability, code = "submitted", None
         expires_at = utc_date(selection.get("expires_at"))
@@ -196,8 +196,8 @@ def response_context(selection, order, window=None):
     count = (len(selection["selected_pids"])
              if selection["status"] != "pending" and intent_valid(selection) else required_count(selection))
     staged = flow.public_state(selection) if flow.is_v2(selection) else {}
-    if availability == 'active' and staged.get('flow_stage') in {'customer_selection', 'confirmation'}:
-        staged['purchased_excluded_pids'] = sorted(flow.purchase_exclusions(order))
+    if availability == 'active' and selection["status"] == "pending" and purchased is not None:
+        staged['purchased_excluded_pids'] = sorted(purchased)
     return {"order": order_display(order, count), "selection": {
         "status": selection["status"], "selected_pids": selection.get("selected_pids", []),
         "selected_names": selection.get("selected_names", []),
@@ -322,38 +322,41 @@ async def context(db, settings, token, *, known_form=None):
     require_pending(order)
     if "recommended_products" in order or ORDER_MARKER in order:
         existing_order_error()
+    purchased = None
     if flow.is_v2(selection) and window["expires_at"] is not None:
-        if selection['flow_stage'] in {'customer_selection', 'confirmation'}:
-            try:
-                updated = await flow.refresh_purchase_conflicts(db, collections, selection, window, flow.purchase_exclusions(order))
-            except HTTPException as error:
-                if error.detail.get('code') != 'flow_changed':
-                    raise
-                return await context(db, settings, token, known_form=known_form)
-            if updated is not selection:
-                return await context(db, settings, token, known_form=known_form)
-        # Mutation handlers already validated this immutable form. The fresh
-        # linked_order/link_window above recheck token, order, clock and status.
         # Only reuse a server-side form if it matches the latest selection.
         if known_form is not None and flow.form_matches(selection, known_form):
             flow.capacities(selection)
-            result = response_context(selection, order, window)
-            result["selection"]["questions"] = known_form["questions"]
-            return result
-        selection, form = await flow.initialize(db, collections, selection, window)
-        # Allocation may take time. Re-read server clock, status and order after it.
-        collections, selection, order = await linked_order(db, settings, token)
-        if selection["status"] != "pending":
-            return await context(db, settings, token)
-        window = await link_window(collections, selection, settings)
-        result = response_context(selection, order, window)
-        if result["selection"]["availability"] == "active":
-            require_pending(order)
-            if "recommended_products" in order or ORDER_MARKER in order:
-                existing_order_error()
-            result["selection"]["questions"] = form["questions"]
+            form = known_form
+        else:
+            selection, form = await flow.initialize(db, collections, selection, window)
+            # Allocation may take time. Re-read server clock, status and order after it.
+            collections, selection, order = await linked_order(db, settings, token)
+            if selection["status"] != "pending":
+                return await context(db, settings, token)
+            window = await link_window(collections, selection, settings)
+        if window["expires_at"] is None or window["now"] >= window["expires_at"]:
+            return response_context(selection, order, window)
+        require_pending(order)
+        if "recommended_products" in order or ORDER_MARKER in order:
+            existing_order_error()
+        if selection['flow_stage'] in {'customer_selection', 'confirmation'}:
+            purchased = await flow.purchase_exclusions(db, collections, order)
+            try:
+                updated = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased)
+            except HTTPException as error:
+                if error.detail.get('code') != 'flow_changed':
+                    raise
+                return await context(db, settings, token, known_form=form)
+            if updated is not selection:
+                return await context(db, settings, token, known_form=form)
+        result = response_context(selection, order, window, purchased=purchased)
+        result["selection"]["questions"] = form["questions"]
         return result
-    return response_context(selection, order, window)
+    if window["expires_at"] is not None:
+        # Legacy all-customer links use the same token-scoped exclusions.
+        purchased = await flow.purchase_exclusions(db, collections, order)
+    return response_context(selection, order, window, purchased=purchased)
 
 
 async def product_names(db, pids):
@@ -408,12 +411,14 @@ async def submit(db, settings, token, pids):
     # In v2 the browser supplies only its own saved draft, never the matcher PIDs.
     request_pids = pids
     extra_match, extra_set = {}, {}
+    purchased = await flow.purchase_exclusions(db, collections, order)
     if flow.is_v2(selection):
-        purchased = flow.purchase_exclusions(order)
         selection = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased)
         pids, breakdown = flow.final_pids(selection, pids, purchased)
         extra_match = {"flow_version": 2, "flow_stage": "confirmation", "flow_revision": selection["flow_revision"]}
         extra_set = {"selection_breakdown": breakdown}
+    else:
+        flow.reject_purchases(pids, purchased)
     names = await product_names(db, pids)
     selection = await collections["selections"].find_one_and_update({
         "_id": selection["_id"], "order_id": selection["order_id"], "token_hash": selection["token_hash"], "status": "pending",

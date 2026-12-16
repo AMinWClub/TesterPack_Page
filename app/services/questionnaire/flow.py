@@ -15,7 +15,7 @@ from pymongo.errors import PyMongoError
 
 from app import selections as s
 from app.services.matcher import pack_allocation, pack_matching
-from app.services.matcher.history import clean_pid
+from app.services.matcher.selection_history import excluded_pids
 from app.services.matcher.pack_catalog import PackCatalog
 from app.services.matcher.production_log import MatcherEvents
 from .bank import QuestionnaireError
@@ -28,18 +28,14 @@ def is_v2(selection):
     return selection.get('flow_version') == 2
 
 
-def purchase_exclusions(order, packs=None):
-    raw = order.get('product_id')
-    values = raw if isinstance(raw, list) else [raw]
-    purchased = {pid for value in values if s.valid_pid(pid := clean_pid(value))}
-    if not purchased:
-        return purchased
-    return pack_allocation.related_pack_pids(pack_matching.load_packs()['packs'] if packs is None else packs, purchased)
+async def purchase_exclusions(db, collections, order, packs=None):
+    blocked = await excluded_pids(db, collections['orders'], order, packs=packs)
+    return {pid for pid in blocked if s.valid_pid(pid)}
 
 
 def reject_purchases(pids, purchased):
     if purchased.intersection(pids):
-        s.fail(422, 'purchased_product', 'عطر خریداری‌شده در این سفارش را نمی‌توانید به پک تستر اضافه کنید.')
+        s.fail(422, 'purchased_product', 'عطرهای خریداری‌شده یا تسترهای قبلی را نمی‌توانید دوباره انتخاب کنید.')
 
 
 def capacities(selection):
@@ -215,7 +211,7 @@ async def store_matcher_result(db, settings, token, revision, *, answer_revision
             or not isinstance(version, str) or not version.strip() or len(version) > 128):
         s.fail(422, 'invalid_matcher_result', 'نتیجه انتخاب اختصاصی معتبر نیست.')
     s.validate_pids(pids, selection['matcher_count'])
-    reject_purchases(pids, purchase_exclusions(linked[2]))
+    reject_purchases(pids, await purchase_exclusions(db, collections, linked[2]))
     form = known_form if known_form is not None and form_matches(selection, known_form) else await form_for(db, selection)
     names = await s.product_names(db, pids)
     matcher = {key: value for key, value in selection.get('matcher', {}).items() if key != 'lease'}
@@ -292,7 +288,8 @@ async def run_match(db, settings, token, revision, *, pack_catalog=None, known_f
 
         events.stage = "availability"
         rows = await s.eligible_products(db, pids=pack_allocation.pack_candidate_pids(eligible_packs))
-        available = pack_allocation.available_pack_pids(rows) - purchase_exclusions(order, data['packs'])
+        purchased = await purchase_exclusions(db, collections, order, data['packs'])
+        available = pack_allocation.available_pack_pids(rows) - purchased
         events.stage = "allocation"
         pack_id, score, slots = pack_allocation.allocate_ranked(result, eligible_packs, inputs['required_count'], available, allowed)
         substitutions = [slot for slot in slots if 'replaced_slot_id' in slot or slot['band'] != slot['requested_band']]
@@ -364,8 +361,8 @@ async def replace_purchased_matches(db, matcher, purchased, customer_pids):
     packs = [pack for pack in data['packs'] if pack['gender'] in allowed]
     current_pack = next((pack for pack in packs if pack['pack_id'] == matcher['allocated_pack_id']), None)
     previous = matcher['allocations']
-    retained = set(matcher['selected_pids']) - purchased
     excluded = purchased | pack_allocation.related_pack_pids(data['packs'], set(customer_pids))
+    retained = set(matcher['selected_pids']) - excluded
     try:
         if current_pack is None:
             raise pack_allocation.AllocationUnavailable('Saved pack is unavailable')
@@ -419,7 +416,7 @@ async def draft(db, settings, token, revision, pids):
     if not isinstance(pids, list) or len(pids) > selection['customer_count']:
         s.fail(422, 'invalid_count', 'تعداد انتخاب‌ها معتبر نیست.')
     s.validate_pids(pids, len(pids))
-    purchased = purchase_exclusions(linked[2])
+    purchased = await purchase_exclusions(db, collections, linked[2])
     reject_purchases(pids, purchased)
     if await refresh_purchase_conflicts(db, collections, selection, window, purchased) is not selection:
         s.fail(409, 'flow_changed', 'انتخاب‌های ذخیره‌شده تغییر کرده‌اند.')
@@ -457,6 +454,7 @@ def final_pids(selection, pids, purchased):
         s.fail(409, 'inconsistent_flow', 'نتیجه انتخاب اختصاصی نیاز به بررسی دارد.')
     matcher_pids = matcher.get('selected_pids')
     s.validate_pids(matcher_pids, matcher_count)
+    reject_purchases(matcher_pids, purchased)
     if set(pids).intersection(matcher.get('excluded_alias_pids', [])):
         s.fail(422, 'duplicate_products', 'عطرهای انتخاب اختصاصی را دوباره انتخاب نکنید.')
     combined = matcher_pids + pids

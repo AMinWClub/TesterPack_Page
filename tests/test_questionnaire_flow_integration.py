@@ -127,7 +127,10 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         before = await self.selection()
         original_matcher = before['matcher']
         bought, *retained = original_matcher['selected_pids']
-        await self.db.preprocess_orders.update_one({'_id': self.source_order['_id']}, {'$set': {'product_id': [int(bought), 4]}})
+        # Historical tester blocks a saved matcher scent, and historical purchase
+        # invalidates a customer draft. The current order stays unchanged.
+        await self.db.preprocess_orders.insert_one(order(
+            state='not_seen', product_id=[4], recommended_products=[original_matcher['selected_names'][0]]))
 
         results = await asyncio.gather(self.call(), self.call())
         self.assertEqual([result[0] for result in results], [200, 200])
@@ -154,7 +157,7 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         stored_order = await self.stored_order()
         self.assertEqual(saved['selected_pids'], matcher['selected_pids'] + ['5', '6', '7'])
         self.assertEqual(stored_order['recommended_products'], saved['selected_names'])
-        self.assertEqual(stored_order['product_id'], [int(bought), 4])
+        self.assertEqual(stored_order.get('product_id'), self.source_order.get('product_id'))
 
     async def test_recovers_abandoned_matching_lease(self):
         context = (await self.call())[1]['selection']
