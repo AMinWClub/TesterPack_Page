@@ -55,17 +55,18 @@ class LegacySelectionHistoryTests(unittest.IsolatedAsyncioTestCase):
     stored_order = fixtures.SelectionTests.stored_order
     selection = fixtures.SelectionTests.selection
 
-    async def test_catalog_context_and_submit_reject_prior_purchase_and_tester(self):
+    async def test_catalog_hides_history_but_submit_accepts_customer_choice(self):
         self.db["preprocess_orders"].documents.append(fixtures.order(
             state="not_seen", product_id=[1], recommended_products=[self.rows[1]["name"]]))
         self.db["products_api"].documents.extend(self.rows)
         status, body, _ = await self.call()
         self.assertEqual(status, 200)
         self.assertEqual(body["selection"]["purchased_excluded_pids"], ["1", "2"])
+        self.assertEqual(body["selection"]["mandatory_excluded_pids"], [])
         status, body, _ = await self.call("submit", pids=self.pids)
-        self.assertEqual((status, body["detail"]["code"]), (422, "purchased_product"))
-        self.assertNotIn("recommended_products", self.stored_order)
-        self.assertEqual(self.selection["status"], "pending")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.selection["status"], "submitted")
+        self.assertEqual(self.selection["selected_pids"], self.pids)
 
     async def test_history_failure_does_not_block_context_or_submit(self):
         with patch.object(self.db["preprocess_orders"], "find", side_effect=AutoReconnect("private")):

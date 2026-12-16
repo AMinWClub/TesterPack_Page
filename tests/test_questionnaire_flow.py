@@ -59,7 +59,9 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.call())[0], 200)
             allocate.assert_not_awaited()
         self.assertEqual(self.selection['opened_at'], opened)
-        self.assertEqual((await self.call('submit', pids=self.pids))[0], 200)
+        self.assertEqual((await self.call('submit', pids=self.pids))[0], 422)
+        allowed = self.pids[1:] + [str(len(self.pids) + 1)]
+        self.assertEqual((await self.call('submit', pids=allowed))[0], 200)
 
     async def test_open_late_without_form(self):
         self.enable_v2()
@@ -359,9 +361,38 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(matcher['selected_pids']), 3)
         self.assertEqual(set(matcher['selected_pids']), eligible - {'7610'})
         self.assertEqual(result['purchased_excluded_pids'], ['19', '7', '7608', '7610'])
-        for pid in result['purchased_excluded_pids']:
-            status, body, _ = await self.call('draft', revision=result['flow_revision'], pids=[pid])
-            self.assertEqual((status, body['detail']['code']), (422, 'purchased_product'))
+        status, body, _ = await self.call('draft', revision=result['flow_revision'], pids=['7'])
+        self.assertEqual((status, body['detail']['code']), (422, 'purchased_product'))
+        self.fresh_catalog.return_value += self.rows
+        result = await self.step('draft', pids=['19'])
+        self.assertEqual(result['customer']['selected_pids'], ['19'])
+        self.assertEqual(result['purchased_excluded_pids'], ['7', '7608', '7610'])
+
+    async def test_history_recovers_before_draft_and_customer_choice_is_accepted(self):
+        form = self.enable_v2(6)
+        await self.call()
+        await self.complete_form(form)
+        data = await flow.matcher_input(self.db, self.config, self.token, self.selection['flow_revision'])
+        # The first context was fail-open; the optional snapshot write did not stick.
+        with patch.object(flow, 'save_history_policy', new_callable=AsyncMock, return_value=set()), \
+                patch.object(flow, 'excluded_pids', new_callable=AsyncMock, side_effect=RuntimeError('history unavailable')):
+            result = await flow.store_matcher_result(self.db, self.config, self.token, data['flow_revision'],
+                answer_revision=data['answer_revision'], version='test-fixture', pids=['1', '2', '3'])
+        self.assertEqual(result['selection']['purchased_excluded_pids'], [])
+        self.assertNotIn(flow.HISTORY_FIELD, self.selection)
+        self.stored_order['product_id'] = [9]
+        self.db['preprocess_orders'].documents.append(fixtures.order(
+            state='not_seen', product_id=[4, 8], recommended_products=[self.rows[4]['name']]))
+        self.db['products_api'].documents.extend(self.rows)
+        result = await self.step('draft', pids=['4', '5', '6'])
+        self.assertEqual(result['customer']['selected_pids'], ['4', '5', '6'])
+        self.assertEqual(result['purchased_excluded_pids'], ['8', '9'])
+        self.assertEqual(result['mandatory_excluded_pids'], ['9'])
+        self.assertEqual((await self.call())[1]['selection']['customer']['selected_pids'], ['4', '5', '6'])
+        for blocked in ('1', '9'):
+            self.assertEqual((await self.call('draft', revision=self.selection['flow_revision'], pids=[blocked]))[0], 422)
+        self.assertEqual((await self.call('submit', pids=['4', '5', '6']))[0], 200)
+        self.assertEqual(self.selection['selected_pids'], ['1', '2', '3', '4', '5', '6'])
 
     async def test_unexpected_match_error_logs_only_safe_fields(self):
         form = self.enable_v2(bank_version=2)

@@ -197,7 +197,11 @@ def response_context(selection, order, window=None, *, purchased=None):
              if selection["status"] != "pending" and intent_valid(selection) else required_count(selection))
     staged = flow.public_state(selection) if flow.is_v2(selection) else {}
     if availability == 'active' and selection["status"] == "pending" and purchased is not None:
-        staged['purchased_excluded_pids'] = sorted(purchased)
+        hard = flow.mandatory_exclusions(order)
+        accepted = set(selection.get('customer', {}).get('selected_pids', [])) if flow.is_v2(selection) else set()
+        # Accepted historical choices must remain visible/removable on refresh.
+        staged['purchased_excluded_pids'] = sorted((purchased - accepted) | hard)
+        staged['mandatory_excluded_pids'] = sorted(hard)
     return {"order": order_display(order, count), "selection": {
         "status": selection["status"], "selected_pids": selection.get("selected_pids", []),
         "selected_names": selection.get("selected_names", []),
@@ -411,21 +415,16 @@ async def submit(db, settings, token, pids):
     # In v2 the browser supplies only its own saved draft, never the matcher PIDs.
     request_pids = pids
     extra_match, extra_set = {}, {}
-    purchased = await flow.purchase_exclusions(db, collections, order, selection=selection)
+    hard = flow.mandatory_exclusions(order)
     if flow.is_v2(selection):
-        # A previously accepted draft must not fail submission just because
-        # optional history became available after the customer made the choices.
-        hard = flow.mandatory_exclusions(order)
-        if (pids == selection.get('customer', {}).get('selected_pids')
-                and isinstance(pids, list) and all(isinstance(pid, str) for pid in pids)
-                and (purchased - hard).intersection(pids)):
-            await flow.relax_history(collections, selection, purchased, hard)
+        purchased = await flow.purchase_exclusions(db, collections, order, selection=selection)
         selection = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased, order=order)
-        pids, breakdown = flow.final_pids(selection, pids, purchased)
+        pids, breakdown = flow.final_pids(selection, pids, purchased, mandatory=hard)
         extra_match = {"flow_version": 2, "flow_stage": "confirmation", "flow_revision": selection["flow_revision"]}
         extra_set = {"selection_breakdown": breakdown}
     else:
-        flow.reject_purchases(pids, purchased)
+        # Legacy customer-only submission does not need optional history IO.
+        flow.reject_purchases(pids, hard)
     names = await product_names(db, pids)
     selection = await collections["selections"].find_one_and_update({
         "_id": selection["_id"], "order_id": selection["order_id"], "token_hash": selection["token_hash"], "status": "pending",

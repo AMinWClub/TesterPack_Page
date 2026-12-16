@@ -129,8 +129,8 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         bought, *retained = original_matcher['selected_pids']
         # Simulate a pending link created before the frozen history policy.
         await self.db[worker.SELECTIONS].update_one({'_id': before['_id']}, {'$unset': {'history_excluded_pids': ''}})
-        # Historical tester blocks a saved matcher scent, and historical purchase
-        # invalidates a customer draft. The current order stays unchanged.
+        # Historical tester triggers matcher repair; accepted customer choices
+        # remain valid when the optional history is recovered.
         await self.db.preprocess_orders.insert_one(order(
             state='not_seen', product_id=[4], recommended_products=[original_matcher['selected_names'][0]]))
 
@@ -139,25 +139,22 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         current = await self.selection()
         matcher = current['matcher']
         for _, body, _ in results:
-            self.assertEqual(body['selection']['purchased_excluded_pids'], sorted([bought, '4']))
+            self.assertEqual(body['selection']['purchased_excluded_pids'], [bought])
             self.assertEqual(body['selection']['matcher']['selected_pids'], matcher['selected_pids'])
         self.assertEqual(current['flow_revision'], before['flow_revision'] + 1)
-        self.assertEqual(current['flow_stage'], 'customer_selection')
+        self.assertEqual(current['flow_stage'], 'confirmation')
         self.assertEqual(current['questionnaire'], before['questionnaire'])
-        self.assertEqual(current['customer']['selected_pids'], ['5', '6'])
+        self.assertEqual(current['customer']['selected_pids'], ['4', '5', '6'])
         self.assertEqual(matcher['allocated_pack_id'], original_matcher['allocated_pack_id'])
         self.assertEqual(len(matcher['selected_pids']), 3)
         self.assertTrue(set(retained) <= set(matcher['selected_pids']))
         self.assertNotIn(bought, matcher['selected_pids'])
         self.assertIn(bought, {slot.get('replaced_pid') for slot in matcher['substitutions']})
 
-        await self.step('draft', pids=['5', '6', '7'])
-        status, body, _ = await self.call('submit', pids=['4', '5', '6'])
-        self.assertEqual((status, body['detail']['code']), (422, 'purchased_product'))
-        self.assertEqual((await self.call('submit', pids=['5', '6', '7']))[0], 200)
+        self.assertEqual((await self.call('submit', pids=['4', '5', '6']))[0], 200)
         saved = await self.selection()
         stored_order = await self.stored_order()
-        self.assertEqual(saved['selected_pids'], matcher['selected_pids'] + ['5', '6', '7'])
+        self.assertEqual(saved['selected_pids'], matcher['selected_pids'] + ['4', '5', '6'])
         self.assertEqual(stored_order['recommended_products'], saved['selected_names'])
         self.assertEqual(stored_order.get('product_id'), self.source_order.get('product_id'))
 

@@ -982,8 +982,11 @@ function applySelectionContext(data) {
   if (isQuestionnaireSelection) restoreFlowSelections(data.selection, data.order.tester_count);
   else if (status !== 'submitted') {
     MAX_TESTERS = data.order.tester_count;
-    setCatalogExclusions(data.selection.purchased_excluded_pids || []);
-    if (availability === 'active') selected.splice(0, selected.length, ...selected.filter(pid => !fixedHas(pid)));
+    const blocked = data.selection.purchased_excluded_pids || [];
+    // Older servers only send the combined exclusion list.
+    const hard = new Set(data.selection.mandatory_excluded_pids || blocked);
+    if (availability === 'active') selected.splice(0, selected.length, ...selected.filter(pid => !hard.has(pid)));
+    setCatalogExclusions(blocked.filter(pid => hard.has(pid) || !selectedHas(pid)));
   }
   const displayCount = isQuestionnaireSelection ? MAX_TESTERS : data.order.tester_count;
   $$('[data-tester-count]').forEach(node => { node.textContent = farsiNumber(displayCount); });

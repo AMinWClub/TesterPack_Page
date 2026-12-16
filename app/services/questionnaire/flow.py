@@ -466,13 +466,15 @@ async def replace_purchased_matches(db, matcher, purchased, customer_pids):
             'excluded_alias_pids': selection_allocation.matcher_aliases(data['packs'], slots)}
 
 
-async def refresh_purchase_conflicts(db, collections, selection, window, purchased, *, order):
+async def refresh_purchase_conflicts(db, collections, selection, window, purchased, *, order, requested_pids=()):
     if not purchased or selection['flow_stage'] not in {'customer_selection', 'confirmation'}:
         return selection
     matcher = selection['matcher']
     customer = selection['customer']
     manual = customer['selected_pids']
-    kept = [pid for pid in manual if pid not in purchased]
+    # History hides suggestions, but cannot revoke a valid customer choice.
+    hard = mandatory_exclusions(order)
+    kept = [pid for pid in manual if pid not in hard]
     fields = {}
     if kept != manual:
         names = dict(zip(manual, customer['selected_names'], strict=True))
@@ -481,15 +483,17 @@ async def refresh_purchase_conflicts(db, collections, selection, window, purchas
         fields.update(customer=customer, flow_stage='customer_selection')
     if purchased.intersection(matcher['selected_pids']):
         try:
-            fields['matcher'] = await replace_purchased_matches(db, matcher, purchased, kept)
+            # Do not let an optional repair take a just-requested customer PID.
+            reserved = set(kept) | set(requested_pids)
+            fields['matcher'] = await replace_purchased_matches(db, matcher, purchased, reserved)
         except Exception as error:
             # Repair is optional when triggered by history. Keep a valid saved
             # pack/draft if the optional replacement cannot be prepared.
-            hard = mandatory_exclusions(order)
             if purchased - hard:
                 logger.warning('Selection optional repair unavailable error_type=%s', type(error).__name__)
                 await relax_history(collections, selection, purchased, hard)
-                return await refresh_purchase_conflicts(db, collections, selection, window, purchased, order=order)
+                return await refresh_purchase_conflicts(db, collections, selection, window, purchased,
+                                                        order=order, requested_pids=requested_pids)
             if isinstance(error, pack_allocation.AllocationUnavailable):
                 s.fail(503, 'pack_unavailable', 'عطر جایگزین برای پک در دسترس نیست. لطفاً دوباره تلاش کنید.')
             raise
@@ -502,11 +506,12 @@ async def draft(db, settings, token, revision, pids):
     if not isinstance(pids, list) or len(pids) > selection['customer_count']:
         s.fail(422, 'invalid_count', 'تعداد انتخاب‌ها معتبر نیست.')
     s.validate_pids(pids, len(pids))
+    # Customer PIDs are subject to mandatory constraints only. The optional
+    # history snapshot can be missing, stale or recovered between requests.
+    reject_purchases(pids, mandatory_exclusions(linked[2]))
     purchased = await purchase_exclusions(db, collections, linked[2], selection=selection)
-    # Repair may relax history; validate only the final effective exclusion set.
-    if await refresh_purchase_conflicts(db, collections, selection, window, purchased, order=linked[2]) is not selection:
-        return await s.context(db, settings, token)
-    reject_purchases(pids, purchased)
+    selection = await refresh_purchase_conflicts(db, collections, selection, window, purchased,
+                                                 order=linked[2], requested_pids=pids)
     matcher = selection['matcher']
     if set(pids) & (set(matcher['selected_pids']) | set(matcher.get('excluded_alias_pids', []))):
         s.fail(422, 'duplicate_products', 'عطرهای انتخاب اختصاصی را دوباره انتخاب نکنید.')
@@ -527,13 +532,13 @@ async def draft(db, settings, token, revision, pids):
     return await s.context(db, settings, token, known_form=form)
 
 
-def final_pids(selection, pids, purchased):
+def final_pids(selection, pids, purchased, *, mandatory):
     """Client sends only customer PIDs. Frozen matcher result stays server-owned."""
     customer_count, matcher_count = capacities(selection)
     if selection.get('flow_stage') != 'confirmation' or selection.get('matcher', {}).get('status') != 'completed':
         s.fail(409, 'invalid_flow_stage', 'ابتدا مراحل انتخاب را تکمیل کنید.')
     s.validate_pids(pids, customer_count)
-    reject_purchases(pids, purchased)
+    reject_purchases(pids, mandatory)
     if pids != selection.get('customer', {}).get('selected_pids'):
         s.fail(409, 'flow_changed', 'انتخاب‌های ذخیره‌شده تغییر کرده‌اند.')
     matcher = selection['matcher']
@@ -541,7 +546,7 @@ def final_pids(selection, pids, purchased):
         s.fail(409, 'inconsistent_flow', 'نتیجه انتخاب اختصاصی نیاز به بررسی دارد.')
     matcher_pids = matcher.get('selected_pids')
     s.validate_pids(matcher_pids, matcher_count)
-    reject_purchases(matcher_pids, purchased)
+    reject_purchases(matcher_pids, purchased | mandatory)
     if set(pids).intersection(matcher.get('excluded_alias_pids', [])):
         s.fail(422, 'duplicate_products', 'عطرهای انتخاب اختصاصی را دوباره انتخاب نکنید.')
     combined = matcher_pids + pids
