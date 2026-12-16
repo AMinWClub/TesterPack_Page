@@ -66,3 +66,22 @@ class LegacySelectionHistoryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["detail"]["code"]), (422, "purchased_product"))
         self.assertNotIn("recommended_products", self.stored_order)
         self.assertEqual(self.selection["status"], "pending")
+
+    async def test_history_failure_does_not_block_context_or_submit(self):
+        with patch.object(self.db["preprocess_orders"], "find", side_effect=AutoReconnect("private")):
+            status, body, _ = await self.call()
+            self.assertEqual(status, 200)
+            self.assertEqual(body["selection"]["purchased_excluded_pids"], [])
+        self.assertEqual(self.selection["history_excluded_pids"], [])
+        # Recovery must not suddenly tighten the already relaxed link.
+        self.db["preprocess_orders"].documents.append(fixtures.order(state="not_seen", product_id=[1]))
+        self.assertEqual((await self.call("submit", pids=self.pids))[0], 200)
+
+    async def test_history_failure_keeps_current_purchase_exclusion(self):
+        self.stored_order["product_id"] = [1]
+        with patch.object(self.db["preprocess_orders"], "find", side_effect=AutoReconnect("private")):
+            status, body, _ = await self.call()
+            self.assertEqual(status, 200)
+            self.assertEqual(body["selection"]["purchased_excluded_pids"], ["1"])
+        status, body, _ = await self.call("submit", pids=self.pids)
+        self.assertEqual((status, body["detail"]["code"]), (422, "purchased_product"))

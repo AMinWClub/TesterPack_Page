@@ -29,7 +29,7 @@ def available_pack_pids(rows):
             and counts[pid] == 1 and isinstance(row.get("name"), str) and row["name"].strip()}
 
 
-def allocate_pack(pack, capacity, scores, available, *, rng=None, previous=()):
+def allocate_pack(pack, capacity, scores, available, *, rng=None, previous=(), allow_partial=False):
     if type(capacity) is not int or not 1 <= capacity <= MAX_CAPACITY:
         raise ValueError("Invalid matcher capacity")
     rng = rng or SystemRandom()
@@ -52,7 +52,7 @@ def allocate_pack(pack, capacity, scores, available, *, rng=None, previous=()):
         allocated[requested].append({
             "pid": pid, "canonical_pid": identity, "slot_id": slot["slot_id"],
             "band": slot["band"], "requested_band": requested,
-            **{key: slot[key] for key in ("replaced_slot_id", "replaced_pid") if key in slot},
+            **{key: slot[key] for key in ("replaced_slot_id", "replaced_pid", "source") if key in slot},
             **({"replaced_slot_id": replaced["slot_id"], "replaced_pid": replaced["pid"]} if replaced else {}),
         })
         return True
@@ -79,7 +79,7 @@ def allocate_pack(pack, capacity, scores, available, *, rng=None, previous=()):
     for index, band in enumerate(BANDS):
         nearest = sorted((i for i in range(len(BANDS)) if i != index), key=lambda other: (abs(index - other), other))
         for slot in missing[band]:
-            if not any(take(BANDS[other], band, slot) for other in nearest):
+            if not any(take(BANDS[other], band, slot) for other in nearest) and not allow_partial:
                 raise AllocationUnavailable("Insufficient eligible stock in pack")
     return [slot for band in BANDS for slot in allocated[band]]
 

@@ -311,7 +311,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sum(record.event == 'matcher_result_reused' for record in logs.records), 2)
         self.assertNotIn('abandoned-lease', '\n'.join(logs.output))
 
-    async def test_stock_fallback_logs_alternative_pack_and_substitutions(self):
+    async def test_stock_fallback_keeps_matched_pack_and_fills_shortfall(self):
         form = self.enable_v2(bank_version=2)
         await self.call()
         for question in form['questions']:
@@ -327,12 +327,12 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(flow.pack_matching, 'match', side_effect=lambda *args, **kw: match(*args, **kw, rng=Random(1))):
             result = await self.step('questionnaire/complete')
         self.assertEqual(result['matcher']['excluded_alias_pids'], ['7608'])
-        alternative = next(record for record in logs.records if record.event == 'matcher_alternative_allocated')
-        self.assertEqual(alternative.allocated_pack_id, 'W08')
-        self.assertNotEqual(alternative.matched_pack_id, 'W08')
-        self.assertIn('matched_pack_unavailable', alternative.fallback_reasons)
-        self.assertGreater(alternative.substitution_count, 0)
-        self.assertTrue(any(record.event == 'matcher_fallback_triggered' for record in logs.records))
+        success = next(record for record in logs.records if record.event == 'matcher_completed')
+        self.assertEqual(success.allocated_pack_id, success.matched_pack_id)
+        self.assertEqual(self.selection['matcher']['matched_pack_id'], self.selection['matcher']['allocated_pack_id'])
+        self.assertIn('matched_pack_shortfall', success.fallback_reasons)
+        self.assertGreater(success.substitution_count, 0)
+        self.assertFalse(any(record.event == 'matcher_alternative_allocated' for record in logs.records))
 
     async def test_purchased_perfume_is_replaced_inside_the_matched_pack(self):
         form = self.enable_v2(bank_version=2)
@@ -355,7 +355,7 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(flow.pack_matching, 'match', side_effect=lambda *args, **kw: match(*args, **kw, rng=Random(1))):
             result = await self.step('questionnaire/complete')
         matcher = self.selection['matcher']
-        self.assertEqual(matcher['allocated_pack_id'], 'W08')
+        self.assertEqual(matcher['allocated_pack_id'], matcher['matched_pack_id'])
         self.assertEqual(len(matcher['selected_pids']), 3)
         self.assertEqual(set(matcher['selected_pids']), eligible - {'7610'})
         self.assertEqual(result['purchased_excluded_pids'], ['19', '7', '7608', '7610'])

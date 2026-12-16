@@ -127,6 +127,8 @@ class FlowMongoTests(unittest.IsolatedAsyncioTestCase):
         before = await self.selection()
         original_matcher = before['matcher']
         bought, *retained = original_matcher['selected_pids']
+        # Simulate a pending link created before the frozen history policy.
+        await self.db[worker.SELECTIONS].update_one({'_id': before['_id']}, {'$unset': {'history_excluded_pids': ''}})
         # Historical tester blocks a saved matcher scent, and historical purchase
         # invalidates a customer draft. The current order stays unchanged.
         await self.db.preprocess_orders.insert_one(order(

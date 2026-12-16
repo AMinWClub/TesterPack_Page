@@ -341,9 +341,9 @@ async def context(db, settings, token, *, known_form=None):
         if "recommended_products" in order or ORDER_MARKER in order:
             existing_order_error()
         if selection['flow_stage'] in {'customer_selection', 'confirmation'}:
-            purchased = await flow.purchase_exclusions(db, collections, order)
+            purchased = await flow.purchase_exclusions(db, collections, order, selection=selection)
             try:
-                updated = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased)
+                updated = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased, order=order)
             except HTTPException as error:
                 if error.detail.get('code') != 'flow_changed':
                     raise
@@ -355,7 +355,7 @@ async def context(db, settings, token, *, known_form=None):
         return result
     if window["expires_at"] is not None:
         # Legacy all-customer links use the same token-scoped exclusions.
-        purchased = await flow.purchase_exclusions(db, collections, order)
+        purchased = await flow.purchase_exclusions(db, collections, order, selection=selection)
     return response_context(selection, order, window, purchased=purchased)
 
 
@@ -411,9 +411,16 @@ async def submit(db, settings, token, pids):
     # In v2 the browser supplies only its own saved draft, never the matcher PIDs.
     request_pids = pids
     extra_match, extra_set = {}, {}
-    purchased = await flow.purchase_exclusions(db, collections, order)
+    purchased = await flow.purchase_exclusions(db, collections, order, selection=selection)
     if flow.is_v2(selection):
-        selection = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased)
+        # A previously accepted draft must not fail submission just because
+        # optional history became available after the customer made the choices.
+        hard = flow.mandatory_exclusions(order)
+        if (pids == selection.get('customer', {}).get('selected_pids')
+                and isinstance(pids, list) and all(isinstance(pid, str) for pid in pids)
+                and (purchased - hard).intersection(pids)):
+            await flow.relax_history(collections, selection, purchased, hard)
+        selection = await flow.refresh_purchase_conflicts(db, collections, selection, window, purchased, order=order)
         pids, breakdown = flow.final_pids(selection, pids, purchased)
         extra_match = {"flow_version": 2, "flow_stage": "confirmation", "flow_revision": selection["flow_revision"]}
         extra_set = {"selection_breakdown": breakdown}

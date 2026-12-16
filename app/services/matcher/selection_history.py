@@ -5,6 +5,7 @@ cache a customer's history globally, or expose order rows/names to the browser.
 """
 from collections import defaultdict
 from functools import lru_cache
+from time import monotonic
 import json
 import logging
 
@@ -20,6 +21,8 @@ logger = logging.getLogger(__name__)
 HISTORY_FIELDS = {"_id": 0, "phone": 1, "state": 1, "status": 1,
                   "product_id": 1, "product_name": 1, "recommended_products": 1}
 NAME_FIELDS = {"_id": 0, "pid": 1, "name": 1, "label": 1}
+_mapping_cache = None
+MAPPING_TTL = 60
 
 
 def values(raw):
@@ -27,9 +30,56 @@ def values(raw):
 
 
 @lru_cache(maxsize=1)
+def commercial_metadata():
+    # Neither the distance matrix nor auto allocation is needed in this flow.
+    try:
+        data = json.loads((DATA / "catalog.json").read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("Invalid commercial metadata")
+        return {key: value for key in ("aliases", "gender", "commercial")
+                if isinstance(value := data.get(key), dict)}
+    except (OSError, ValueError, TypeError) as error:
+        logger.warning("Selection commercial metadata unavailable error_type=%s", type(error).__name__)
+        return {}
+
+
 def known_aliases():
-    # The manual flow needs the alias metadata, not the olfactory matrix.
-    return json.loads((DATA / "catalog.json").read_text(encoding="utf-8"))["aliases"]
+    return commercial_metadata().get("aliases", {})
+
+
+def current_exclusions(order, packs=None):
+    """The pre-history restriction: current purchase PIDs and known aliases."""
+    pids = {pid for raw in values(order.get("product_id")) if (pid := clean_pid(raw))}
+    if not pids:
+        return pids
+    if packs is None:
+        try:
+            packs = pack_matching.load_packs()["packs"]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Selection pack aliases unavailable error_type=%s", type(error).__name__)
+            packs = []
+    try:
+        return expand_identities(pids, set(), (), packs, known_aliases())[0]
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        logger.warning("Selection alias expansion unavailable error_type=%s", type(error).__name__)
+        return pids
+
+
+async def mapping_rows(db):
+    global _mapping_cache
+    if _mapping_cache is not None:
+        owner, expires, rows = _mapping_cache
+        if owner is db and monotonic() < expires:
+            return rows
+    rows = [row async for row in db["products_api"].with_options(
+        read_preference=ReadPreference.PRIMARY).find({}, NAME_FIELDS)]
+    try:
+        rows += [row async for row in db["products"].with_options(
+            read_preference=ReadPreference.PRIMARY).find({}, NAME_FIELDS)]
+    except PyMongoError as error:
+        logger.warning("Selection legacy mapping unavailable error_type=%s", type(error).__name__)
+    _mapping_cache = (db, monotonic() + MAPPING_TTL, rows)
+    return rows
 
 
 def history_phone(raw):
@@ -128,13 +178,7 @@ async def excluded_pids(db, orders, current, *, packs=None):
 
     # Name resolution includes out-of-stock and older catalog records. The
     # primary catalog read is mandatory; the legacy collection is supplementary.
-    products = [row async for row in db["products_api"].with_options(
-        read_preference=ReadPreference.PRIMARY).find({}, NAME_FIELDS)]
-    try:
-        products += [row async for row in db["products"].with_options(
-            read_preference=ReadPreference.PRIMARY).find({}, NAME_FIELDS)]
-    except PyMongoError as error:
-        logger.warning("Selection legacy mapping unavailable error_type=%s", type(error).__name__)
+    products = await mapping_rows(db)
     if packs is None:
         packs = pack_matching.load_packs()["packs"]
     blocked, unresolved = expand_identities(pids, names, products, packs, known_aliases())

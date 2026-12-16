@@ -4,6 +4,7 @@ All mutations use the existing token and Mongo clock checks plus optimistic
 concurrency on the selection document. The existing submission intent is the
 only route that writes a customer's final products to the order collection.
 """
+import asyncio
 import logging
 from copy import deepcopy
 from datetime import timedelta
@@ -14,8 +15,8 @@ from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
 
 from app import selections as s
-from app.services.matcher import pack_allocation, pack_matching
-from app.services.matcher.selection_history import excluded_pids
+from app.services.matcher import pack_allocation, pack_matching, selection_allocation
+from app.services.matcher.selection_history import excluded_pids, current_exclusions
 from app.services.matcher.pack_catalog import PackCatalog
 from app.services.matcher.production_log import MatcherEvents
 from .bank import QuestionnaireError
@@ -28,9 +29,72 @@ def is_v2(selection):
     return selection.get('flow_version') == 2
 
 
-async def purchase_exclusions(db, collections, order, packs=None):
-    blocked = await excluded_pids(db, collections['orders'], order, packs=packs)
-    return {pid for pid in blocked if s.valid_pid(pid)}
+HISTORY_FIELD = 'history_excluded_pids'
+HISTORY_TIMEOUT = 1.5
+logger = logging.getLogger(__name__)
+
+
+def mandatory_exclusions(order, packs=None):
+    return {pid for pid in current_exclusions(order, packs) if s.valid_pid(pid)}
+
+
+async def save_history_policy(collections, selection, past, *, relax=False):
+    """First snapshot wins. A relaxed policy is never tightened on this link."""
+    if selection is None:
+        return past
+    match = {'_id': selection['_id'], 'order_id': selection['order_id'],
+             'token_hash': selection['token_hash'], 'status': 'pending'}
+    if not relax:
+        match[HISTORY_FIELD] = {'$exists': False}
+    try:
+        updated = await asyncio.wait_for(collections['selections'].find_one_and_update(
+            match, {'$set': {HISTORY_FIELD: sorted(past)}},
+            return_document=ReturnDocument.AFTER, collation=s.SIMPLE), timeout=HISTORY_TIMEOUT)
+        if updated is None:
+            updated = await asyncio.wait_for(collections['selections'].find_one(
+                {'_id': selection['_id']}, collation=s.SIMPLE), timeout=HISTORY_TIMEOUT)
+        if updated is not None and isinstance(updated.get(HISTORY_FIELD), list):
+            past = {pid for pid in updated[HISTORY_FIELD] if s.valid_pid(pid)}
+    except (PyMongoError, TimeoutError) as error:
+        # The optional policy write must not become a new availability gate.
+        logger.warning('Selection history policy write unavailable error_type=%s', type(error).__name__)
+        past = set()
+    selection[HISTORY_FIELD] = sorted(past)
+    return past
+
+
+async def relax_history(collections, selection, purchased, hard):
+    logger.warning('Selection history relaxed order_id=%s', selection['order_id'])
+    await save_history_policy(collections, selection, set(), relax=True)
+    purchased.intersection_update(hard)
+
+
+async def purchase_exclusions(db, collections, order, packs=None, *, selection=None):
+    hard = mandatory_exclusions(order, packs)
+    if selection is not None and isinstance(selection.get(HISTORY_FIELD), list):
+        return hard | {pid for pid in selection[HISTORY_FIELD] if s.valid_pid(pid)}
+    degraded = False
+    try:
+        blocked = await asyncio.wait_for(excluded_pids(db, collections['orders'], order, packs=packs),
+                                         timeout=HISTORY_TIMEOUT)
+        past = {pid for pid in blocked if s.valid_pid(pid)} - hard
+        if past and selection is not None:
+            # One optional capacity check, not an extra catalog read for each click.
+            rows = await asyncio.wait_for(s.eligible_products(db), timeout=HISTORY_TIMEOUT)
+            matcher = selection.get('matcher', {})
+            fixed = set(matcher.get('selected_pids', [])) | set(matcher.get('excluded_alias_pids', []))
+            needed = s.required_count(selection) - len(matcher.get('selected_pids', []))
+            base = pack_allocation.available_pack_pids(rows) - hard - fixed
+            if len(base) >= needed and len(base - past) < needed:
+                past, degraded = set(), True
+                logger.warning('Selection history relaxed reason=customer_capacity')
+    except Exception as error:
+        # Only the optional enrichment is fail-open; never catch request cancellation.
+        logger.warning('Selection history unavailable error_type=%s', type(error).__name__)
+        past, degraded = set(), True
+    if past or degraded or (selection is not None and is_v2(selection)):
+        past = await save_history_policy(collections, selection, past)
+    return hard | past
 
 
 def reject_purchases(pids, purchased):
@@ -203,7 +267,7 @@ async def matcher_input(db, settings, token, revision, *, active=None, known_for
 
 
 async def store_matcher_result(db, settings, token, revision, *, answer_revision, version, pids,
-                               metadata=None, lease_id=None, known_form=None):
+                               metadata=None, lease_id=None, known_form=None, purchased=None, history_relaxed=False):
     """Accept only an internally produced result; never wire this to a client route."""
     linked = await s.linked_order(db, settings, token)
     collections, selection, window = await active_flow(db, settings, token, revision, {'matching'}, linked=linked)
@@ -211,7 +275,9 @@ async def store_matcher_result(db, settings, token, revision, *, answer_revision
             or not isinstance(version, str) or not version.strip() or len(version) > 128):
         s.fail(422, 'invalid_matcher_result', 'نتیجه انتخاب اختصاصی معتبر نیست.')
     s.validate_pids(pids, selection['matcher_count'])
-    reject_purchases(pids, await purchase_exclusions(db, collections, linked[2]))
+    if purchased is None:
+        purchased = await purchase_exclusions(db, collections, linked[2], selection=selection)
+    reject_purchases(pids, purchased | mandatory_exclusions(linked[2]))
     form = known_form if known_form is not None and form_matches(selection, known_form) else await form_for(db, selection)
     names = await s.product_names(db, pids)
     matcher = {key: value for key, value in selection.get('matcher', {}).items() if key != 'lease'}
@@ -219,7 +285,8 @@ async def store_matcher_result(db, settings, token, revision, *, answer_revision
     await write_step(collections, selection, window, {'flow_stage': 'customer_selection',
         'matcher': {**matcher, **(metadata or {}), 'status': 'completed', 'version': version, 'answer_revision': answer_revision,
                     'selected_pids': pids, 'selected_names': names, 'completed_at': window['now']},
-        'customer': {'selected_pids': []}}, extra_guard=guard)
+        'customer': {'selected_pids': []},
+        **({HISTORY_FIELD: []} if history_relaxed or selection.get(HISTORY_FIELD) == [] else {})}, extra_guard=guard)
     return await s.context(db, settings, token, known_form=form)
 
 
@@ -287,30 +354,45 @@ async def run_match(db, settings, token, revision, *, pack_catalog=None, known_f
             events.emit("matcher_fallback_triggered")
 
         events.stage = "availability"
+        # The profile result is frozen before looking at stock or purchase history.
+        pack_id, score = result['pack_id'], result['score']
+        matched = next(pack for pack in eligible_packs if pack['pack_id'] == pack_id)
         rows = await s.eligible_products(db, pids=pack_allocation.pack_candidate_pids(eligible_packs))
-        purchased = await purchase_exclusions(db, collections, order, data['packs'])
-        available = pack_allocation.available_pack_pids(rows) - purchased
+        purchased = await purchase_exclusions(db, collections, order, data['packs'], selection=selection)
+        hard = mandatory_exclusions(order, data['packs'])
         events.stage = "allocation"
-        pack_id, score, slots = pack_allocation.allocate_ranked(result, eligible_packs, inputs['required_count'], available, allowed)
+        async def allocate(excluded):
+            return await selection_allocation.allocate_matched(
+                db, s.eligible_products, matched, data['packs'], allowed, inputs['required_count'],
+                result['perfume_scores'], rows, excluded)
+        try:
+            slots = await allocate(purchased)
+        except pack_allocation.AllocationUnavailable:
+            if not purchased - hard:
+                raise
+            slots = await allocate(hard)
+            await relax_history(collections, selection, purchased, hard)
+            reasons = [*reasons, 'history_relaxed']
         substitutions = [slot for slot in slots if 'replaced_slot_id' in slot or slot['band'] != slot['requested_band']]
         events.fields.update(allocated_pack_id=pack_id, pack_score=score, substitution_count=len(substitutions))
-        if pack_id != result['pack_id']:
-            reasons = [*reasons, 'matched_pack_unavailable']
+        if any(slot.get('source') in {'conversion', 'catalog'} for slot in slots):
+            reasons = [*reasons, 'matched_pack_shortfall']
+        if reasons:
             events.fields["fallback_reasons"] = reasons
             events.emit("matcher_fallback_triggered")
-            events.emit("matcher_alternative_allocated")
 
         events.stage = "persistence"
         response = await store_matcher_result(db, settings, token, revision, answer_revision=inputs['answer_revision'],
             version=result['matcher_version'], pids=[slot['pid'] for slot in slots], lease_id=lease_id,
-            known_form=inputs['form'], metadata={
+            known_form=inputs['form'], purchased=purchased,
+            history_relaxed=selection.get(HISTORY_FIELD) == [], metadata={
                 'mapping_version': profile['mapping_version'], 'mapping_sha256': profile['mapping_sha256'],
                 'pack_version': result['pack_version'], 'pack_sha256': result['pack_sha256'],
                 'allocation_version': pack_allocation.VERSION, 'matched_pack_id': result['pack_id'],
                 'allocated_pack_id': pack_id, 'pack_score': score, 'fallback': bool(reasons), 'fallback_reasons': reasons,
                 'informative_signal_count': result['informative_signal_count'], 'effective_group_count': result['effective_group_count'],
                 'allocations': slots, 'substitutions': substitutions,
-                'excluded_alias_pids': pack_allocation.excluded_alias_pids(data['packs'], slots),
+                'excluded_alias_pids': selection_allocation.matcher_aliases(data['packs'], slots),
             })
         saved = True
         events.stage = "customer_selection"
@@ -356,28 +438,23 @@ async def run_match(db, settings, token, revision, *, pack_catalog=None, known_f
 
 async def replace_purchased_matches(db, matcher, purchased, customer_pids):
     data = pack_matching.load_packs()
-    profile = matcher['profile']
-    allowed = profile['filters']['allowed_pack_genders']
+    allowed = matcher['profile']['filters']['allowed_pack_genders']
     packs = [pack for pack in data['packs'] if pack['gender'] in allowed]
+    # Preserve the actual saved pack for pre-deployment links as well.
     current_pack = next((pack for pack in packs if pack['pack_id'] == matcher['allocated_pack_id']), None)
+    if current_pack is None:
+        raise pack_allocation.AllocationUnavailable('Saved pack is unavailable')
     previous = matcher['allocations']
-    excluded = purchased | pack_allocation.related_pack_pids(data['packs'], set(customer_pids))
-    retained = set(matcher['selected_pids']) - excluded
-    try:
-        if current_pack is None:
-            raise pack_allocation.AllocationUnavailable('Saved pack is unavailable')
-        rows = await s.eligible_products(db, pids=pack_allocation.pack_candidate_pids([current_pack]))
-        available = (pack_allocation.available_pack_pids(rows) - excluded) | retained
-        slots = pack_allocation.allocate_pack(current_pack, len(previous), {}, available, previous=previous)
-    except pack_allocation.AllocationUnavailable:
-        rows = await s.eligible_products(db, pids=pack_allocation.pack_candidate_pids(packs))
-        features = await PackCatalog(db).get()
-        result = pack_matching.match(profile, data, features, include_scores=True)
-        pack_id, score, slots = pack_allocation.allocate_ranked(
-            result, packs, len(previous), pack_allocation.available_pack_pids(rows) - excluded, allowed)
-        reasons = list(dict.fromkeys([*matcher['fallback_reasons'], 'matched_pack_unavailable']))
-        matcher = {**matcher, 'allocated_pack_id': pack_id, 'pack_score': score,
-                   'fallback': True, 'fallback_reasons': reasons}
+    manual_slots = [{'pid': pid} for pid in customer_pids]
+    excluded = purchased | set(customer_pids) | set(selection_allocation.matcher_aliases(data['packs'], manual_slots))
+    candidates = set(pack_allocation.pack_candidate_pids(packs)) | set(matcher['selected_pids'])
+    rows = await s.eligible_products(db, pids=sorted(candidates))
+    slots = await selection_allocation.allocate_matched(
+        db, s.eligible_products, current_pack, data['packs'], allowed, len(previous), {},
+        rows, excluded, previous=previous)
+    if any(slot.get('source') in {'conversion', 'catalog'} or slot['band'] in {'conversion', 'catalog'} for slot in slots):
+        reasons = list(dict.fromkeys([*matcher.get('fallback_reasons', []), 'matched_pack_shortfall']))
+        matcher = {**matcher, 'fallback': True, 'fallback_reasons': reasons}
 
     pids = [slot['pid'] for slot in slots]
     names = dict(zip(matcher['selected_pids'], matcher['selected_names'], strict=True))
@@ -386,10 +463,10 @@ async def replace_purchased_matches(db, matcher, purchased, customer_pids):
     return {**matcher, 'selected_pids': pids, 'selected_names': [names[pid] for pid in pids],
             'allocations': slots,
             'substitutions': [slot for slot in slots if 'replaced_slot_id' in slot or slot['band'] != slot['requested_band']],
-            'excluded_alias_pids': pack_allocation.excluded_alias_pids(data['packs'], slots)}
+            'excluded_alias_pids': selection_allocation.matcher_aliases(data['packs'], slots)}
 
 
-async def refresh_purchase_conflicts(db, collections, selection, window, purchased):
+async def refresh_purchase_conflicts(db, collections, selection, window, purchased, *, order):
     if not purchased or selection['flow_stage'] not in {'customer_selection', 'confirmation'}:
         return selection
     matcher = selection['matcher']
@@ -405,8 +482,17 @@ async def refresh_purchase_conflicts(db, collections, selection, window, purchas
     if purchased.intersection(matcher['selected_pids']):
         try:
             fields['matcher'] = await replace_purchased_matches(db, matcher, purchased, kept)
-        except pack_allocation.AllocationUnavailable:
-            s.fail(503, 'pack_unavailable', 'عطر جایگزین برای پک در دسترس نیست. لطفاً دوباره تلاش کنید.')
+        except Exception as error:
+            # Repair is optional when triggered by history. Keep a valid saved
+            # pack/draft if the optional replacement cannot be prepared.
+            hard = mandatory_exclusions(order)
+            if purchased - hard:
+                logger.warning('Selection optional repair unavailable error_type=%s', type(error).__name__)
+                await relax_history(collections, selection, purchased, hard)
+                return await refresh_purchase_conflicts(db, collections, selection, window, purchased, order=order)
+            if isinstance(error, pack_allocation.AllocationUnavailable):
+                s.fail(503, 'pack_unavailable', 'عطر جایگزین برای پک در دسترس نیست. لطفاً دوباره تلاش کنید.')
+            raise
     return await write_step(collections, selection, window, fields) if fields else selection
 
 
@@ -416,10 +502,11 @@ async def draft(db, settings, token, revision, pids):
     if not isinstance(pids, list) or len(pids) > selection['customer_count']:
         s.fail(422, 'invalid_count', 'تعداد انتخاب‌ها معتبر نیست.')
     s.validate_pids(pids, len(pids))
-    purchased = await purchase_exclusions(db, collections, linked[2])
+    purchased = await purchase_exclusions(db, collections, linked[2], selection=selection)
+    # Repair may relax history; validate only the final effective exclusion set.
+    if await refresh_purchase_conflicts(db, collections, selection, window, purchased, order=linked[2]) is not selection:
+        return await s.context(db, settings, token)
     reject_purchases(pids, purchased)
-    if await refresh_purchase_conflicts(db, collections, selection, window, purchased) is not selection:
-        s.fail(409, 'flow_changed', 'انتخاب‌های ذخیره‌شده تغییر کرده‌اند.')
     matcher = selection['matcher']
     if set(pids) & (set(matcher['selected_pids']) | set(matcher.get('excluded_alias_pids', []))):
         s.fail(422, 'duplicate_products', 'عطرهای انتخاب اختصاصی را دوباره انتخاب نکنید.')
